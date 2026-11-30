@@ -6,7 +6,7 @@
 # through a logistic, `κ` and `σ` through `exp`.
 
 using Distributions, LogExpFunctions
-using LinearAlgebra: mul!
+using LinearAlgebra: I, mul!
 using SmoothPeriodicStatsModels
 using Optimization, SimpleNonlinearSolve   # load `fit_loss_optim` of SmoothPeriodicStatsModels
 using OptimizationOptimJL: NelderMead
@@ -80,27 +80,37 @@ function rain_distributions(θ, T; a, b)
 end
 
 """
-    fit_small_rain_probability(r, t, T, degree; b) -> Vector
+    fit_small_rain_probability(r, t, T, degree; b, reference = zeros(2degree + 1), shrinkage = 0) -> Vector
 
 Coefficients of the probability that a wet-day amount is at most `b`, from amounts `r` seen on days `t`.
 
-Least squares of the logit of the daily proportions; days whose proportion is 0, 1 or undefined
-are left out.
+Maximizes the binomial loglikelihood minus `shrinkage * ‖θ - reference‖²`, by Newton's method.
 """
-function fit_small_rain_probability(r, t, T, degree; b)
-    p = [count(i -> r[i] ≤ b, days) / length(days) for days in group_by_time(t, T)]
-    keep = findall(x -> 0 < x < 1, p)
-    return design_matrix(TrigBasis(T, degree), keep) \ logit.(p[keep])
+function fit_small_rain_probability(r, t, T, degree; b, reference=zeros(2degree + 1), shrinkage=0.0)
+    trials, small = zeros(T), zeros(T)
+    for (rᵢ, tᵢ) in zip(r, t)
+        trials[tᵢ] += 1
+        small[tᵢ] += rᵢ ≤ b
+    end
+    days = findall(>(0), trials)
+    X, m, c = design_matrix(TrigBasis(T, degree), days), trials[days], small[days]
+    objective(θ) = sum(m .* log1pexp.(X * θ) .- c .* (X * θ)) + shrinkage * sum(abs2, θ .- reference)
+    θ = float.(collect(reference))
+    for _ in 1:200
+        p = logistic.(X * θ)
+        gradient = X' * (m .* p .- c) .+ 2shrinkage .* (θ .- reference)
+        hessian = X' * (X .* (m .* p .* (1 .- p))) + (2shrinkage + 1e-10) * I
+        Δ = hessian \ gradient
+        step, current = 1.0, objective(θ)
+        while objective(θ .- step .* Δ) > current && step > 1e-12
+            step /= 2
+        end
+        θ .-= step .* Δ
+        maximum(abs, step .* Δ) < 1e-10 && break
+    end
+    return θ
 end
 
-"""
-    fit_egpd(y, t, θ0, T; maxiters, penalty = 0.1) -> Vector
-
-Coefficients `[κ; σ; ξ]` of the periodic `EGPD` fitted to the excesses `y` seen on days `t`.
-
-Minimizes the negative loglikelihood plus `Σₜ wₜ (κ(t) - 1)² / penalty`, `wₜ` the share of the
-excesses on day `t`, by Nelder-Mead from `θ0`.
-"""
 function _κ_penalty(ηκ, Xκ, κc, w, penalty)
     mul!(ηκ, Xκ, κc)
     s = zero(eltype(ηκ))
@@ -110,7 +120,16 @@ function _κ_penalty(ηκ, Xκ, κc, w, penalty)
     return s / penalty
 end
 
-function fit_egpd(y, t, θ0, T; maxiters, penalty=0.1,
+"""
+    fit_egpd(y, t, θ0, T; maxiters, penalty = 0.1, reference = θ0, shrinkage = 0) -> Vector
+
+Coefficients `[κ; σ; ξ]` of the periodic `EGPD` fitted to the excesses `y` seen on days `t`.
+
+Minimizes the negative loglikelihood plus `Σₜ wₜ (κ(t) - 1)² / penalty`, `wₜ` the share of the
+excesses on day `t`, plus `Σⱼ shrinkageⱼ (θⱼ - referenceⱼ)²`, by Nelder-Mead from `θ0`.
+`shrinkage` is a number or one weight per coefficient.
+"""
+function fit_egpd(y, t, θ0, T; maxiters, penalty=0.1, reference=θ0, shrinkage=0.0,
     family=egpd_family(T, (length(θ0) ÷ 3 - 1) ÷ 2),
     design=PeriodicDesign(family.spec, 1:T))
     groups = group_by_time(t, T)
@@ -118,35 +137,40 @@ function fit_egpd(y, t, θ0, T; maxiters, penalty=0.1,
     w = length.(groups) ./ max(length(y), 1)
     Xκ = design.designs[blockindex(family.spec, :κ)]
     ηκ = Vector{float(eltype(θ0))}(undef, size(Xκ, 1))
-    loss(θ, _) = nll(θ) + _κ_penalty(ηκ, Xκ, coefs(family.spec, θ, :κ), w, penalty)
+    loss(θ, _) = nll(θ) + _κ_penalty(ηκ, Xκ, coefs(family.spec, θ, :κ), w, penalty) +
+                 sum(shrinkage .* abs2.(θ .- reference))
     # the carrier's normalization, `beta_inc` in κ, has no derivative: hence Nelder-Mead
     sol = fit_loss_optim(loss, y, θ0; solver=NelderMead(), adtype=NoAD(), solve_kwargs=(; maxiters))
     return sol.u
 end
 
 """
-    fit_rain_margins(R, z, n2t, θ0; T, a, b, maxiters) -> NamedTuple
+    fit_rain_margins(R, z, n2t, θ0; T, a, b, maxiters, reference = nothing, shrinkage = 0, ξ_shrinkage = 0) -> NamedTuple
 
 Coefficients `(; p, κ, σ, ξ)` of the margins fitted to the amounts `R` (`D × N`) in each state of `z`.
 
 A day is wet where `R ≥ a`. `θ0 = (; κ, σ, ξ)` starts the EGPD fits, and its size gives the
-number of states and the degree.
+number of states and the degree. Each fit adds `shrinkage * ‖θ - reference‖²` to its loss, and
+`ξ_shrinkage` more on the seasonal harmonics of `ξ`; `reference = (; p, κ, σ, ξ)` is shaped like
+the result, and defaults to `θ0` and `p = 0`.
 """
-function fit_rain_margins(R, z, n2t, θ0; T, a, b, maxiters)
+function fit_rain_margins(R, z, n2t, θ0; T, a, b, maxiters, reference=nothing, shrinkage=0.0, ξ_shrinkage=0.0)
     K, D, n = size(θ0.κ)
     degree = n ÷ 2
     family = egpd_family(T, degree)
     design = PeriodicDesign(family.spec, 1:T)
+    weights = [fill(float(shrinkage), 2n + 1); fill(shrinkage + ξ_shrinkage, n - 1)]   # [κ; σ; ξ], ξ's constant first
+    ref = something(reference, merge((p=zeros(K, D, n),), θ0))
     state_idx = [findall(==(k), z) for k in 1:K]
     θ = (p=zeros(K, D, n), κ=zeros(K, D, n), σ=zeros(K, D, n), ξ=zeros(K, D, n))
     Threads.@threads for I in CartesianIndices((K, D))
         k, s = Tuple(I)
         wet = filter(i -> R[s, i] ≥ a, state_idx[k])
         r, t = R[s, wet], n2t[wet]
-        θ.p[k, s, :] = fit_small_rain_probability(r, t, T, degree; b)
+        θ.p[k, s, :] = fit_small_rain_probability(r, t, T, degree; b, reference=ref.p[k, s, :], shrinkage)
         above = r .> b
         u = fit_egpd(r[above] .- b, t[above], [θ0.κ[k, s, :]; θ0.σ[k, s, :]; θ0.ξ[k, s, :]], T;
-            maxiters, family, design)
+            maxiters, family, design, reference=[ref.κ[k, s, :]; ref.σ[k, s, :]; ref.ξ[k, s, :]], shrinkage=weights)
         θ.κ[k, s, :], θ.σ[k, s, :], θ.ξ[k, s, :] = @views u[1:n], u[n+1:2n], u[2n+1:3n]
     end
     return θ
