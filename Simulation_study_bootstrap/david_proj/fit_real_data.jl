@@ -41,7 +41,7 @@ const R0 = 500.0                         # starting spatial range, km
 const TDIST = 0.3                        # the range M-step uses pairs closer than TDIST × the largest distance
 const QMC_M = 30                         # quasi-Monte-Carlo points per site in the spatial likelihood
 const STARTS = 5                         # random starts of the HMM with independent sites; the best starts the spatial HMM
-const MAXITER_SPATIAL = 50              # EM iterations of the spatial HMM
+const MAXITER_SPATIAL = 20              # EM iterations of the spatial HMM
 # amounts
 const DEGREE_RAIN = 2                    # trigonometric degree of the margins
 const WET = 0.1                          # smallest wet-day amount, mm
@@ -76,7 +76,7 @@ function fit_occurrences(Y, Y_past, n2t, distances)
     function independent_fit()
         slices = fit_mle_all_slices(randARPeriodicHMM(K, T, size(Y, 1), ORDER; ξ=[1; zeros(K - 1)], ref_station=1),
             Y, Y_past; n2t, robust=true, rand_ini=true, Dirichlet_α=0.8, n_random_ini=1, Yₜ_extanted=[-12, -7, 0, 6, 13])
-        θᴬ, θᴮ = fit_θ!(slices, DEGREE_HMM)
+        θᴬ, θᴮ = fit_θ!(slices, DEGREE_HMM; verbose=false)   # a starting point: no warning when its least squares stop unconverged
         return fit_mle(SmoothARPeriodicHMM(slices.a, θᴬ, θᴮ, T), Y, Y_past;
             n2t, solver, ensemble=EnsembleThreads(), maxiter=10_000, tol=1e-3, robust=true)
     end

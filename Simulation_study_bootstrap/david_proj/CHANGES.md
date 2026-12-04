@@ -171,7 +171,8 @@ so the result depends on the starting point.
   $-317\,196$, $-319\,919$, $-319\,949$.
   - The first new fit had one start, a bad one: its spatial HMM reached $-285\,179$, against $-284\,683$ for the paper.
 
-**Change:** `STARTS = 5` independent HMMs; the best one starts the spatial EM (`MAXITER_SPATIAL = 50`).
+**Change:** `STARTS = 5` independent HMMs; the best one starts the spatial EM (`MAXITER_SPATIAL = 20`;
+the real-data fit ran 50 iterations, and its best is the 6th).
 
 ### 3.2 Margins: binomial $p$
 
@@ -264,20 +265,76 @@ using values only. The fit takes about 10 min and ends with an objective 3.7 low
 
 ## 4. Results
 
-**Real data** (seed 0, 45 min on 20 threads):
+### 4.1 Real data: the new fit against the paper's
 
-| | First new fit (1 start, no shrinkage) | Current fit | Paper |
-|---|---|---|---|
-| HMM loglikelihood | $-285\,178.8$ | $-284\,679.2$ | $-284\,683.5$ |
-| Covariance $c, a, \alpha, \beta, \delta, \nu$ | 312.1, 0.572, 0.919, 0.731, 0.572, 0.464 | 300.5, 0.657, 0.999, 0.864, 0.618, 0.465 | 305.2, 0.610, 0.999, 0.756, 0.593, 0.448 |
-| Largest simulated day | $2.9\times10^{15}$ mm | 631–928 mm (observed: 299.5 mm) | |
-| Simulated days > 100 / 200 mm | | 98–125 / 10–15 (observed: 86 / 6) | |
+`results/real_data_fit.jld2` is the fit of `fit_real_data.jl` with the changes of sections 2 and 3,
+without shrinkage (seed 0). `paper_fit.jld2` is the paper's fit. Both are scored on the same data
+with the same code.
 
-The paper's HMM is scored with the correct distances. The current fit's margins were shrunk toward
-the pooled fit, which is now off by default (section 3.2). Rerunning `fit_real_data.jl` changes
-them, and the covariance, which is rebuilt from them.
+**HMM.** Same data, corrected distances, two quasi-Monte-Carlo seeds:
 
-**One bootstrap replicate** (seed 1, forward latent field, about 51 min):
+| | New fit | Paper |
+|---|---|---|
+| Loglikelihood, seed 1 | $-284\,674.8$ | $-284\,685.9$ |
+| Loglikelihood, seed 2 | $-284\,683.8$ | $-284\,693.8$ |
+
+- The new HMM is 10–11 higher. With its own, wrong distances, the paper's HMM scores $-284\,960$.
+- The Viterbi paths agree on 96.3% of days, with the same state labels.
+- State frequencies, ranges, $P(\text{wet})$ and transitions agree within about 0.01; the largest
+  gap in $P(\text{wet})$ is 0.049.
+
+**Margins**, means over sites and days:
+
+| State | $p$, new | $p$, paper | $\xi$, new | $\xi$, paper |
+|---|---|---|---|---|
+| 1 | 0.271 | 0.271 | 0.099 | 0.102 |
+| 2 | 0.512 | 0.502 | 0.211 | 0.200 |
+| 3 | 0.461 | 0.468 | 0.187 | 0.200 |
+| 4 | 0.713 | 0.566 | 0.201 | 0.227 |
+
+- $p$ differs in state 4 only: binomial against least squares (section 3.2). $\kappa$ and $\sigma$
+  agree within 6%.
+- The tails are as heavy: 75 against 76 cells with $\max_t \xi(t) > 0.5$, and 55 against 58 cells
+  whose $1 - 10^{-4}$ quantile exceeds 1000 mm.
+- Loglikelihood of the wet-day amounts, each fit on its own states: $-702\,706$ against
+  $-704\,636$ over the finite terms. The paper's margins also put an infinite density on 4
+  observed amounts.
+
+**Covariance.** The parameters differ, the correlation function hardly does:
+
+| | $c$ | $a$ | $\alpha$ | $\beta$ | $\delta$ | $\nu$ |
+|---|---|---|---|---|---|---|
+| New | 301.1 | 0.698 | 0.933 | 0.872 | 0.751 | 0.463 |
+| Paper | 305.2 | 0.610 | 0.999 | 0.756 | 0.593 | 0.448 |
+
+| $C(h, u)$, new / paper | $h = 0$ | 50 km | 100 km | 300 km |
+|---|---|---|---|---|
+| $u = 0$ | 1 / 1 | 0.826 / 0.818 | 0.691 / 0.683 | 0.347 / 0.342 |
+| $u = 1$ day | 0.172 / 0.172 | 0.152 / 0.151 | 0.136 / 0.135 | 0.088 / 0.088 |
+| $u = 2$ days | 0.033 / 0.036 | 0.031 / 0.033 | 0.028 / 0.031 | 0.021 / 0.023 |
+
+As in section 6.5, $a, \beta, \delta$ are weakly identified one by one while $C_\theta(h, u)$ is
+well identified. Each $\theta$ wins on its own latent field, by 197 and by 100 in pairwise loglikelihood.
+
+**Simulations of 1973–2023**, three per fit (seeds 1–3), started as in `simulation_study.jl`, with
+the Gibbs latent field (`SWEEPS = 3`); the paper's fit with its own distances:
+
+| | Wet share | Mean wet amount | Days > 100 mm | > 200 mm | > 1000 mm | Largest day |
+|---|---|---|---|---|---|---|
+| Observed | 0.443 | 4.74 mm | 86 | 6 | 0 | 300 mm |
+| New | 0.441–0.444 | 4.69–4.75 mm | 127–146 | 26–35 | 1–5 | 1152–5187 mm |
+| Paper | 0.440–0.444 | 4.71–4.76 mm, $\infty$ once | 141–145 | 21–34 | 2–5 | 3386–3650 mm, $\infty$ once |
+
+- Occurrences and mean amounts match the data. Both fits give 3.5–6 times the observed days above
+  200 mm: that is the EGPD tail (section 3.2), not the changes.
+- The paper's fit drew an infinite amount once, from its cell with an infinite quantile.
+- The earlier fit, with margins shrunk toward the pooled fit, gave 98–125 days above 100 mm, 10–15
+  above 200 mm, and largest days of 631–928 mm. The first new fit (one HMM start, section 3.1)
+  drew a day of $2.9\times10^{15}$ mm.
+
+### 4.2 One bootstrap replicate
+
+Seed 1, forward latent field, about 51 min, drawn from the earlier fit with shrunk margins:
 - **HMM.** On the simulated data, the refit scores 408 above the true model.
   - That is the in-sample gain expected for its 936 parameters, about $936/2 = 468$.
   - $\hat z$ agrees with $z$ on 85.7% of days, up to relabelling.
@@ -300,7 +357,7 @@ In `fit_real_data.jl`:
 | Constant | Value | Meaning |
 |---|---|---|
 | `STARTS` | 5 | independent HMMs; the best starts the spatial EM |
-| `MAXITER_SPATIAL` | 50 | spatial EM iterations; the peak comes by 6 (real data) or 15 (simulated) |
+| `MAXITER_SPATIAL` | 20 | spatial EM iterations; the peak comes by 6 (real data) or 15 (simulated) |
 | `SHRINKAGE`, `SHRINKAGE_ξ` | 0, 0 | weights toward the pooled margins; 1 and 10 tame the tails (section 3.2) |
 | `LAG` | 10 | days a simulated day is conditioned on |
 | `SWEEPS` | 3 | Gibbs sweeps of the simulated latent field (section 6) |
@@ -497,13 +554,14 @@ which needs $P_\theta(A(Y))$, a $D \times N$-dimensional orthant probability. No
 
 ## 7. Open points
 
-1. `results/real_data_fit.jld2` was made before the fixes of section 3. Rerun `fit_real_data.jl`
-   (45 min) before the bootstrap.
+1. `results/real_data_fit.jld2` is now the fit with the changes of section 3 (section 4.1). The
+   replicate of section 4.2 was drawn from the earlier fit.
 2. Choose (a), (a) with bias correction, or (b) for the latent field (section 6.5).
-3. `MAXITER_SPATIAL = 50` costs about 27 s per iteration. The EM peaks by iteration 15, so 20
-   would save about 13 min per replicate.
-4. The EGPD tail is too heavy (section 3.2).
+3. `MAXITER_SPATIAL` is now 20, down from 50: at about 27 s per iteration, that saves about 13 min
+   per replicate, and the EM peaks by iteration 15.
+4. The EGPD tail is too heavy (sections 3.2 and 4.1).
 5. `fit_real_data.jl` runs the real-data fit when included and the truth file is missing. On a
    cluster array, every task would then start it and write the same file. Guarding the block
    with `abspath(PROGRAM_FILE) == @__FILE__` avoids that.
-6. The range M-step rewrite (section 1) waits for an SPSM release.
+6. The scripts need SmoothPeriodicStatsModels 4.2, for `fit_θ!(…; verbose = false)`. The range
+   M-step rewrite (section 1) waits for an SPSM release.
