@@ -321,8 +321,21 @@ In `fit_real_data.jl`:
 - **Amounts.** The amount at a wet site is the quantile of its margin at level
   $\big(\Phi(X_{s,n}) - p^{\rm dry}_{s,n}\big) / \big(1 - p^{\rm dry}_{s,n}\big)$.
 
-**The model's law.** $X$ is the Gaussian field given the occurrences:
-$$\pi_\theta(x_{1:N} \mid Y) \;\propto\; \varphi(x_{1:N};\, 0, \Sigma_\theta)\, \prod_n \mathbf 1\{x_n \in A_n\}.$$
+**From the amounts to the field.** Write $Y = \mathbf 1\{R \ge 0.1\}$ for the occurrences and $R^+$
+for the amounts of the wet site-days. The amounts fix the occurrences, so their likelihood splits in two:
+$$\ell(R_{1:N}) = P(Y_{1:N})\; \ell(R^+_{1:N} \mid Y_{1:N}).$$
+- **$P(Y_{1:N})$ is the HMM,** fitted first. The states then fix $p^{\rm dry}$ and the margins, and
+  everything below is given them: the Viterbi path $\hat z$ in a fit, the simulated $z$ in a simulation.
+- **$\ell(R^+ \mid Y)$ is the rain field.** At a wet site the amount is an increasing function of the field,
+  $x_{s,n} = \Phi^{-1}\big(p^{\rm dry}_{s,n} + (1 - p^{\rm dry}_{s,n})\, F_{s,n}(R_{s,n})\big)$ with $F_{s,n}$
+  the margin's cdf. Write $x = (x^w, x^d)$ for the field's wet and dry values. Then
+  $$\ell(R^+ \mid Y) = J(R^+) \int \pi_\theta(x^w, x^d \mid Y)\, dx^d,$$
+  where $J$ is the Jacobian of the change of variables, which depends on the margins only, and
+  $\pi_\theta$ is the model's law of the field, the Gaussian field given the occurrences:
+  $$\pi_\theta(x_{1:N} \mid Y) \;\propto\; \varphi(x_{1:N};\, 0, \Sigma_\theta)\, \prod_n \mathbf 1\{x_n \in A_n\}.$$
+- **Simulating $R^+$ given $Y$** is drawing $X$ from $\pi_\theta(\cdot \mid Y)$, dry values included,
+  and transforming its wet values.
+
 With $L$ days of memory, the Gaussian factors into one-day conditionals,
 $\varphi(x_{1:N}) \approx \prod_n \varphi_D(x_n;\, \mu_n, S)$, where
 $$\mu_n = W\,[x_{n-1}; \dots; x_{n-L}], \qquad S = C_\theta(0) - W\, C_{\rm cross}^\top.$$
@@ -332,10 +345,12 @@ This is the law the pairwise likelihood assumes, on the real data and in the boo
 
 ### 6.2 What the forward simulator draws
 
-**The chain rule.** The model's law of the field given the occurrences factors exactly, day by day:
+**The chain rule.** Day by day, the rain-field likelihood factors exactly:
+$$\ell(R^+_{1:N} \mid Y_{1:N}) = \ell(R^+_1 \mid Y_{1:N}) \prod_{n=2}^{N} \ell(R^+_n \mid R^+_{1:n-1}, Y_{1:N}).$$
+On the field, dry values included, it reads
 $$\pi_\theta(x_{1:N} \mid Y_{1:N}) = \pi_\theta(x_1 \mid Y_{1:N}) \prod_{n=2}^{N} \pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}).$$
-A simulator can draw each day from its factor with the memory cut at $L$ days,
-$\pi_\theta(x_n \mid x_{n-L:n-1}, Y_{1:N})$, an approximation that improves as $L$ grows.
+A simulator draws each day from its factor. Cutting the memory at $L$ days,
+$\pi_\theta(x_n \mid x_{n-L:n-1}, Y_{1:N})$, is an approximation that improves as $L$ grows.
 
 **Each factor looks ahead.** It conditions on all the occurrences, those of the coming days included:
 $$\pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}) \;\propto\; \varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}\; G_n(x_{1:n}),$$
@@ -343,18 +358,22 @@ $$G_n(x_{1:n}) = \Pr_\theta\big(X_{n+1} \in A_{n+1}, \dots, X_N \in A_N \mid x_{
 $G_n$ is the probability that the field follows the coming days' wet and dry pattern. A site that
 is dry tomorrow pulls today's value there down toward its threshold.
 
-**The forward simulator drops $G_n$.** `simulate_latent_field` (Caroline's `simulate_iterative`)
-draws $X_n \sim \mathcal N(\mu_n, S)$ truncated to $A_n$: its bounds come from $Y_n$ alone. It
-conditions each day on $Y_n$ where the chain rule conditions on $Y_{1:N}$. The coming occurrences
-are dropped, not cut at $L$ days, so a larger $L$ does not bring it closer to $\pi_\theta$.
-Normalizing each day by its probability
-$$P_n(x_{n-L:n-1}) = \Pr\big(\mathcal N(\mu_n, S) \in A_n\big)$$
-gives the forward draw the law
+**The forward simulator sets $G_n = 1$.** `simulate_latent_field` (Caroline's `simulate_iterative`)
+draws $X_n \sim \mathcal N(\mu_n, S)$ truncated to $A_n$, its bounds coming from $Y_n$ alone. That is
+the chain-rule factor with $G_n$ replaced by 1: it conditions each day on $Y_n$ where the chain rule
+conditions on $Y_{1:N}$.
+- **Exact only without temporal correlation.** $G_n = 1$ is right when $G_n$ does not depend on
+  $x_n$, that is when the coming days' occurrences say nothing about today's field.
+- **Not improved by $L$.** $L$ cuts the past, while $G_n$ is about the future.
+
+Each day is then normalized by its own probability
+$$P_n(x_{n-L:n-1}) = \Pr\big(\mathcal N(\mu_n, S) \in A_n\big),$$
+which gives the forward draw the law
 $$q_\theta(x_{1:N} \mid Y) = \prod_n \frac{\varphi_D(x_n;\, \mu_n, S)\, \mathbf 1\{x_n \in A_n\}}{P_n(x_{n-L:n-1})} \qquad\Longrightarrow\qquad q_\theta \;\propto\; \frac{\pi_\theta}{\prod_n P_n}.$$
 
 **Two days, one site.** Correlation $\rho$; day 1 wet and day 2 dry, both at threshold $0$.
 With $N = 2$ and $L = 1$ no memory is cut. The chain rule gives $X_1$ the factor
-$G_1(x_1) = \Pr(X_2 < 0 \mid x_1) = \Phi\big(-\rho x_1 / \sqrt{1-\rho^2}\big)$; the forward draw leaves it out.
+$G_1(x_1) = \Pr(X_2 < 0 \mid x_1) = \Phi\big(-\rho x_1 / \sqrt{1-\rho^2}\big)$; the forward draw sets it to 1.
 
 | | Law of $X_1$ | Law of $X_2$ given $X_1$ |
 |---|---|---|
