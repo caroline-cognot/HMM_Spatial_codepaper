@@ -5,7 +5,8 @@
 # The replicate number, `$SLURM_ARRAY_TASK_ID` on a SLURM array, is the random seed.
 #
 # A replicate draws hidden states z, occurrences Y, latent field X and amounts R over 1973-2023
-# from the model fitted to the ECA&D stations, `TRUTH`, then
+# from the model fitted to the ECA&D stations, `TRUTH`. Every replicate starts from the occurrences
+# observed on 1972-12-31, `Y_past`, and from state `Z_START` on 1973-01-01. It then
 # - refits it with `fit_rain_generator`, the procedure of `fit_real_data.jl`: the rain amounts
 #   given the estimated states ẑ, saved as `margins_z_hat` and `covariance_z_hat`;
 # - refits the rain amounts given the true z and dry probabilities, `margins_z` and `covariance_z`.
@@ -22,29 +23,31 @@ println("Number of CPU cores: ", Sys.CPU_THREADS)
 
 include("fit_real_data.jl")
 
+const Z_START = 4   # state of 1973-01-01, the first simulated day: dry, like the observed 1972-12-31
+
 """
     load_truth(file = TRUTH) -> NamedTuple
 
-The model saved by `fit_real_data.jl` or `convert_paper_fit.jl`: `distances`, spatial `hmm`, rain `margins` and latent `covariance`.
+The model saved by `fit_real_data.jl`: stations `STAID`, their `distances`, spatial `hmm` started in state `Z_START`, rain `margins` and latent `covariance`.
 """
 function load_truth(file=TRUTH)
-    distances, hmm, margins, covariance = load(file, "distances", "hmm", "margins", "covariance")
-    hmm = SmoothARPeriodicHMMSpatial(fill(1 / K, K), hmm.A, hmm.B, hmm.R, T, distances; QMC_m=QMC_M)
-    return (; distances, hmm, margins, covariance=GneitingMatern(1.0, covariance...))
+    STAID, distances, hmm, margins, covariance = load(file, "STAID", "distances", "hmm", "margins", "covariance")
+    a = [k == Z_START ? 1.0 : 0.0 for k in 1:K]
+    hmm = SmoothARPeriodicHMMSpatial(a, hmm.A, hmm.B, hmm.R, T, distances; QMC_m=QMC_M)
+    return (; STAID, distances, hmm, margins, covariance=GneitingMatern(1.0, covariance...))
 end
 
 """
-    simulate(truth, n2t) -> NamedTuple
+    simulate(truth, n2t, Y_past) -> NamedTuple
 
 States `z`, occurrences `Y` after `Y_past`, latent field `X`, amounts `R` and dry probabilities `pdry` drawn from `truth`.
 """
-function simulate(truth, n2t)
-    Y_past = rand(Bool, size(truth.distances, 1), ORDER)
+function simulate(truth, n2t, Y_past)
     z, Y = rand(truth.hmm, n2t; Y_past, seq=true)
     pdry = dry_probability(ARPeriodicHMMSpatial(truth.hmm), z, Y, Y_past, n2t)
     X = simulate_latent_field_gibbs(truth.covariance, truth.distances, Y, pdry; lag=LAG, sweeps=SWEEPS)
     R = rain_amounts(X, Y, z, n2t, pdry, rain_distributions(truth.margins, T; a=WET, b=SMALL))
-    return (; z, Y, Y_past, X, R, pdry)
+    return (; z, Y, X, R, pdry)
 end
 
 """
@@ -58,7 +61,8 @@ function run_replicate(replicate::Integer)
         Random.seed!(replicate)
         truth = load_truth()
         n2t = dayofyear_Leap.(DATES)
-        (; z, Y, Y_past, R, pdry) = @time "simulation" simulate(truth, n2t)
+        Y_past = observed_occurrences(ECAD, truth.STAID, first(DATES)-Day(ORDER):Day(1):first(DATES)-Day(1), truth.distances)
+        (; z, Y, R, pdry) = @time "simulation" simulate(truth, n2t, Y_past)
 
         fit = fit_rain_generator(Y, Y_past, R, n2t, truth.distances)
         margins_z = @time "margins | z" fit_margins(R, z, n2t)

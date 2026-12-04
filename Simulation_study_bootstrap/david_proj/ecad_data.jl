@@ -83,6 +83,33 @@ function load_ecad_rain(folder, days; order=1)
 end
 
 """
+    observed_occurrences(folder, STAID, days, distances) -> Matrix{Bool}
+
+Whether each station of `STAID` is wet on each of `days` (`D × length(days)`), from the ECA&D files of `folder`.
+
+A station without a valid amount on a day takes the occurrence of the nearest station, by `distances`, that has one.
+"""
+function observed_occurrences(folder, STAID, days, distances)
+    wet = Matrix{Union{Missing,Bool}}(missing, length(STAID), length(days))
+    for (s, id) in enumerate(STAID)
+        series = read_ecad_rain(joinpath(folder, "RR_STAID" * lpad(id, 6, '0') * ".txt"))
+        for (j, day) in enumerate(days)
+            i = findfirst(==(day), series.date)
+            isnothing(i) || series.Q_RR[i] == 9 || (wet[s, j] = series.RR[i] > 0)
+        end
+    end
+    filled = Matrix{Bool}(undef, size(wet))
+    for j in axes(wet, 2)
+        observed = findall(!ismissing, view(wet, :, j))
+        isempty(observed) && error("no station has a valid amount on $(days[j])")
+        for s in axes(wet, 1)
+            filled[s, j] = coalesce(wet[s, j], wet[observed[argmin(view(distances, s, observed))], j])
+        end
+    end
+    return filled
+end
+
+"""
     spread_small_amounts(R; a, b, step = 0.1) -> Matrix
 
 `R` with the amounts of each site in `(0, b]`, rounded to `step`, replaced by `a + (b - a)` times their rank after a jitter of one `step`.

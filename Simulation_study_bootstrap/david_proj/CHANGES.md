@@ -21,7 +21,6 @@ The bootstrap refits each replicate with `fit_rain_generator`, the same function
 fit, so both use the same procedure and settings.
 
 The changes fall in four groups:
-
 1. speed-ups that leave the results unchanged;
 2. fixes of errors;
 3. changes to the estimation, which change the estimates;
@@ -107,12 +106,21 @@ $\theta^B$ (HMM emissions), $p$ (small-rain probability) and $\xi$ (EGPD shape) 
 ### 2.3 Initial conditions of a replicate
 
 In Caroline's bootstrap, the day before day 1 is chosen three different ways:
-
 - the HMM simulation uses its own default;
 - the dry probabilities use "all wet" (`fill(1, ...)`; the comment says "dry");
 - the HMM fit draws it at random.
 
-Here one $Y_{\rm past}$ is drawn and used for the simulation, the dry probabilities and the fit.
+Here every replicate starts from the same, observed day, used for the simulation, the dry
+probabilities and the fit:
+
+- $Y_{\rm past}$ is the occurrences observed on 1972-12-31 (`observed_occurrences`). 36 of the 37
+  stations have data that day. Limoges-Bellegarde, whose series starts on 1973-01-01, takes the
+  value of its nearest station, Poitiers (105 km): dry. 7 stations are wet: Pointe de la Hague in
+  the north (1/18), and in the south Nice, Montpellier, St-Girons, Perpignan, Bastia and Ajaccio
+  (6/19).
+- The hidden state of 1973-01-01 is state 4, the dry state (`Z_START`): the true model's initial
+  distribution is the unit vector on it. The Viterbi path of the real data is also in state 4 on its
+  first ten days.
 
 ### 2.4 The bootstrap refits as the real data were fitted
 
@@ -126,8 +134,7 @@ Caroline's bootstrap fitted with lighter settings than her real-data fit:
 | Nelder–Mead iterations, pooled margins | 5 000 | 50 | 5 000 |
 
 Smaller differences:
-
-- **Initial state distribution of the true model:** the fitted `hmm.a` in Caroline's code, uniform here.
+- **Initial state distribution of the true model:** the fitted `hmm.a` in Caroline's code, the unit vector on state 4 here (section 2.3).
 - **Real-data fit:** day 1 (1973-01-01) is the previous day of the fitted series, so 18 626 days
   are fitted, against 18 627 with a random previous day.
 
@@ -144,7 +151,6 @@ $$Y_{s,n} = \mathbf 1\{W_{s,n} \le \Phi^{-1}(\lambda_{k,t,s})\}, \qquad W_n \sim
 So $P(Y_n \mid Z_n)$ is a $D$-dimensional orthant probability, computed by quasi-Monte Carlo (QMC).
 
 **The EM is not a true EM.** With $\gamma_n(k) = P(Z_n = k \mid Y)$ from the E-step:
-
 - the transitions and $\lambda$ are updated from site-by-site expected counts;
 - $R$ is updated by maximizing a pairwise composite likelihood, over pairs closer than
   `tdist` × the largest distance.
@@ -155,7 +161,6 @@ so the loglikelihood $\ell(\theta^{(m)})$ need not increase. `fit_mle` returns t
 so the result depends on the starting point.
 
 **What the runs show:**
-
 - **Real data, peaks early, then declines:**
   - started from the paper's fitted HMM, $\ell$ falls from $-284\,686$ to $-284\,930$ in 20 iterations;
   - started from an independent HMM, $\ell$ peaks at iteration 6 ($-284\,679$), then falls by about 250 by iteration 50.
@@ -168,7 +173,7 @@ so the result depends on the starting point.
 
 **Change:** `STARTS = 5` independent HMMs; the best one starts the spatial EM (`MAXITER_SPATIAL = 50`).
 
-### 3.2 Margins: shrinkage toward the pooled fit, binomial $p$
+### 3.2 Margins: binomial $p$
 
 A wet-day amount $r$ in state $k$, at site $s$, on day $t$ of the year, is uniform on $[a, b] = [0.1, 1]$
 mm with probability $p_{k,s}(t)$, and $b$ + EGPD$(\kappa, \sigma, \xi)$ otherwise. Each parameter is
@@ -177,35 +182,61 @@ $$x(t) = \big(1, \cos\omega t, \sin\omega t, \cos 2\omega t, \sin 2\omega t\big)
 so there are $3 \times 5 = 15$ EGPD coefficients per (state, site).
 
 **Small-rain probability.**
-
 - Caroline fits by least squares of logit daily proportions,
   $$\hat\theta^p = \arg\min_\theta \sum_{t:\, 0 < \hat p_t < 1} \big(\operatorname{logit}\hat p_t - x(t)^\top\theta\big)^2.$$
   It drops days with proportion 0 or 1 and weighs every day the same, whatever its number of wet days $m_t$.
 - Here: binomial maximum likelihood, by Newton's method, with $c_t$ the number of wet days with $r \le b$:
-  $$\hat\theta^p = \arg\min_\theta \sum_t \Big[m_t \log\big(1 + e^{x_t^\top\theta}\big) - c_t\, x_t^\top\theta\Big] + \lambda \big\|\theta - \theta^p_{\rm pooled}\big\|^2.$$
+  $$\hat\theta^p = \arg\min_\theta \sum_t \Big[m_t \log\big(1 + e^{x_t^\top\theta}\big) - c_t\, x_t^\top\theta\Big].$$
+  Each wet day is at most $b$ with probability $p(t)$, so this is the model's likelihood: a
+  logistic regression of $\mathbf 1\{r \le b\}$ on $x(t)$, the same principle as the EGPD fit.
 
-**EGPD.** For the excesses $y_i = r_i - b$ on days $t_i$, with $w_t$ the share of excesses on day $t$:
-$$\hat\theta = \arg\min_\theta\; -\sum_i \log f_\theta(y_i; t_i) + \frac{1}{0.1}\sum_t w_t\big(\kappa_\theta(t) - 1\big)^2 + \sum_j \lambda_j\big(\theta_j - \theta_{{\rm pooled},j}\big)^2.$$
+**Why.** A cell has few wet days on a given day of the year, over the 51 years: $m_t$ has median 4
+and quartiles 1 and 8. So 31% of the (cell, day) proportions are 0 or 1, and least squares drops
+them. Dropping them pulls the estimate toward $1/2$. With $p = 0.2$ and $m_t = 2$,
+$\hat p_t \in \{0, \tfrac12, 1\}$; only $\tfrac12$ is kept, and least squares returns exactly 0.5.
 
-- Caroline's objective is the first two terms.
-- The third pulls each state toward the fit with the states pooled at the same site:
-  $\lambda_j = 1$, and $1 + 10$ on the four seasonal coefficients of $\xi$
-  (`SHRINKAGE`, `SHRINKAGE_ξ`).
-- Both codes minimize by Nelder–Mead: the carrier's normalization `beta_inc` has no derivative in $\kappa$.
+In the dry state, where most wet days are drizzle, this is what happens. Mean of $p(t)$ over the
+year and the stations:
 
-**Why.**
+| State | Share of wet days $\le 1$ mm | Binomial | Least squares | Paper |
+|---|---|---|---|---|
+| 1 | 0.253 | 0.271 | 0.272 | 0.271 |
+| 2 | 0.483 | 0.512 | 0.496 | 0.502 |
+| 3 | 0.438 | 0.461 | 0.466 | 0.468 |
+| 4 | 0.703 | 0.713 | 0.565 | 0.566 |
 
-- Some (state, site) cells have 5–20 excesses for 15 coefficients.
-- $w_t = 0$ on days without data, so the $\kappa$ penalty does nothing there and the polynomials
-  run away between observations.
-- On the states of the first new fit, without shrinkage:
-  - 4 cells reach $\max_t \sigma(t) > 100$ mm, the largest $2.8\times10^{15}$;
-  - 79 cells reach $\max_t \xi(t) > 0.5$;
+The binomial and least-squares columns are fitted on the states of the current fit; the paper
+column is the paper's margins.
+
+With the real wet-day counts and $p$ known (the binomial curves, 100 draws per cell), least squares
+is off by $-0.171$ on average in state 4, binomial by $0.000$. The mean absolute error of the curve
+is 0.192 against 0.041 in state 4, and 0.018–0.056 against 0.013–0.027 in the other states.
+
+**EGPD.** Caroline's objective, unchanged. For the excesses $y_i = r_i - b$ on days $t_i$, with
+$w_t$ the share of excesses on day $t$:
+$$\hat\theta = \arg\min_\theta\; -\sum_i \log f_\theta(y_i; t_i) + \frac{1}{0.1}\sum_t w_t\big(\kappa_\theta(t) - 1\big)^2,$$
+by Nelder–Mead: the carrier's normalization `beta_inc` has no derivative in $\kappa$. L-BFGS on
+the same objective reaches the same loss and the same curves.
+
+**Shrinkage toward the pooled fit: an option, off by default.**
+- Some (state, site) cells have 5–20 excesses for 15 coefficients, and $w_t = 0$ on days without
+  data, so the polynomials can run away between observations.
+- On the states of the first new fit (one bad HMM start):
+  - 4 cells reached $\max_t \sigma(t) > 100$ mm, the largest $2.8\times10^{15}$;
+  - 79 cells reached $\max_t \xi(t) > 0.5$;
   - one simulation produced a day of $2.9\times10^{15}$ mm.
-- With $\lambda = 1$, $\lambda_\xi = 10$: no cell above 100 mm (largest $\sigma$: 24 mm), 13 cells with
-  $\xi > 0.5$. The EGPD loglikelihood drops by 380; the amounts' total loglikelihood is about
-  $-7.0\times10^5$.
-- **Not Nelder–Mead:** L-BFGS on the same objective reaches the same loss and the same curves.
+- Adding $\lambda\|\theta - \theta_{\rm pooled}\|^2$ to each state's loss, with $\theta_{\rm pooled}$
+  the fit with the states pooled at the same site ($\lambda = 1$, plus 10 on the seasonal
+  coefficients of $\xi$), removed this. It changes the paper's method, so it is off by default
+  (`SHRINKAGE = SHRINKAGE_ξ = 0`) and left for StochasticWeatherGenerators. Each state's fit
+  starts from the pooled fit, as in Caroline's code.
+- On the states of the current fit, without shrinkage, $\sigma$ stays below 31 mm but $\xi$ does not:
+  - 75 of the 148 cells reach $\max_t \xi(t) > 0.5$, and 36 reach 0.9 or more;
+  - in 55 cells the $1 - 10^{-4}$ quantile of a wet-day amount exceeds 1000 mm, the largest
+    $5.6\times10^4$ mm.
+
+  The paper's margins behave the same way: 76 cells above 0.5, 39 at 0.9 or more, 58 above
+  1000 mm. With shrinkage: 11 cells above 0.5, largest quantile 2.7 m.
 
 **Limit that remains.** The tail is too heavy even with the states pooled:
 
@@ -221,15 +252,13 @@ That is a limitation of the EGPD model, not of the fit.
 Caroline calls `solve(prob, LBFGS(); maxiters=100)` with bounds. With bounds this is Optim's
 `Fminbox` (log-barrier) around L-BFGS with the Hager–Zhang line search. The objective has cliffs,
 where that line search shrinks its step to machine precision. In one fit:
-
 - 1981 of 3271 loss calls moved $\theta$ by less than $10^{-6}$ relative;
 - the fit took about 3.2 h.
 
 Here: `LBFGS(linesearch = BackTracking())` and `reltol = 1e-12`. A backtracking step accepts $s$
 as soon as
 $$f(\theta + s\,d) \le f(\theta) + c\, s\, \nabla f(\theta)^\top d,$$
-using values only. On the profiled replicate, the fit took about 10 min instead of 3.2 h and
-ended with an objective 3.7 lower (better). In the full runs it takes 10–15 min.
+using values only. The fit takes about 10 min and ends with an objective 3.7 lower (better).
 
 ---
 
@@ -244,10 +273,11 @@ ended with an objective 3.7 lower (better). In the full runs it takes 10–15 mi
 | Largest simulated day | $2.9\times10^{15}$ mm | 631–928 mm (observed: 299.5 mm) | |
 | Simulated days > 100 / 200 mm | | 98–125 / 10–15 (observed: 86 / 6) | |
 
-The paper's HMM is scored with the correct distances.
+The paper's HMM is scored with the correct distances. The current fit's margins were shrunk toward
+the pooled fit, which is now off by default (section 3.2). Rerunning `fit_real_data.jl` changes
+them, and the covariance, which is rebuilt from them.
 
 **One bootstrap replicate** (seed 1, forward latent field, about 51 min):
-
 - **HMM.** On the simulated data, the refit scores 408 above the true model.
   - That is the in-sample gain expected for its 936 parameters, about $936/2 = 468$.
   - $\hat z$ agrees with $z$ on 85.7% of days, up to relabelling.
@@ -271,7 +301,7 @@ In `fit_real_data.jl`:
 |---|---|---|
 | `STARTS` | 5 | independent HMMs; the best starts the spatial EM |
 | `MAXITER_SPATIAL` | 50 | spatial EM iterations; the peak comes by 6 (real data) or 15 (simulated) |
-| `SHRINKAGE`, `SHRINKAGE_ξ` | 1, 10 | weights toward the pooled margins |
+| `SHRINKAGE`, `SHRINKAGE_ξ` | 0, 0 | weights toward the pooled margins; 1 and 10 tame the tails (section 3.2) |
 | `LAG` | 10 | days a simulated day is conditioned on |
 | `SWEEPS` | 3 | Gibbs sweeps of the simulated latent field (section 6) |
 
@@ -302,29 +332,45 @@ This is the law the pairwise likelihood assumes, on the real data and in the boo
 
 ### 6.2 What the forward simulator draws
 
-`simulate_latent_field` (Caroline's `simulate_iterative`) draws day after day,
-$X_n \sim \mathcal N(\mu_n, S)$ truncated to $A_n$. Truncation divides each day by its probability,
-$$P_n(x_{n-L:n-1}) = \Pr\big(\mathcal N(\mu_n, S) \in A_n\big),$$
-so the forward draw has the law
+**The chain rule.** The model's law of the field given the occurrences factors exactly, day by day:
+$$\pi_\theta(x_{1:N} \mid Y_{1:N}) = \pi_\theta(x_1 \mid Y_{1:N}) \prod_{n=2}^{N} \pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}).$$
+A simulator can draw each day from its factor with the memory cut at $L$ days,
+$\pi_\theta(x_n \mid x_{n-L:n-1}, Y_{1:N})$, an approximation that improves as $L$ grows.
+
+**Each factor looks ahead.** It conditions on all the occurrences, those of the coming days included:
+$$\pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}) \;\propto\; \varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}\; G_n(x_{1:n}),$$
+$$G_n(x_{1:n}) = \Pr_\theta\big(X_{n+1} \in A_{n+1}, \dots, X_N \in A_N \mid x_{1:n}\big).$$
+$G_n$ is the probability that the field follows the coming days' wet and dry pattern. A site that
+is dry tomorrow pulls today's value there down toward its threshold.
+
+**The forward simulator drops $G_n$.** `simulate_latent_field` (Caroline's `simulate_iterative`)
+draws $X_n \sim \mathcal N(\mu_n, S)$ truncated to $A_n$: its bounds come from $Y_n$ alone. It
+conditions each day on $Y_n$ where the chain rule conditions on $Y_{1:N}$. The coming occurrences
+are dropped, not cut at $L$ days, so a larger $L$ does not bring it closer to $\pi_\theta$.
+Normalizing each day by its probability
+$$P_n(x_{n-L:n-1}) = \Pr\big(\mathcal N(\mu_n, S) \in A_n\big)$$
+gives the forward draw the law
 $$q_\theta(x_{1:N} \mid Y) = \prod_n \frac{\varphi_D(x_n;\, \mu_n, S)\, \mathbf 1\{x_n \in A_n\}}{P_n(x_{n-L:n-1})} \qquad\Longrightarrow\qquad q_\theta \;\propto\; \frac{\pi_\theta}{\prod_n P_n}.$$
-Under $\pi_\theta$, a day's value is pulled toward values that make the next days' wet and dry
-pattern likely. Under $q_\theta$ it is not: each day is drawn without looking ahead.
 
 **Two days, one site.** Correlation $\rho$; day 1 wet and day 2 dry, both at threshold $0$.
+With $N = 2$ and $L = 1$ no memory is cut. The chain rule gives $X_1$ the factor
+$G_1(x_1) = \Pr(X_2 < 0 \mid x_1) = \Phi\big(-\rho x_1 / \sqrt{1-\rho^2}\big)$; the forward draw leaves it out.
 
 | | Law of $X_1$ | Law of $X_2$ given $X_1$ |
 |---|---|---|
 | $\pi$ | $\varphi(x_1)\, \Phi\!\big(-\rho x_1 / \sqrt{1-\rho^2}\big)$ on $x_1 \ge 0$ | $\mathcal N(\rho x_1, 1-\rho^2)$ on $x_2 < 0$ |
 | $q$ | $\varphi(x_1)$ on $x_1 \ge 0$ | $\mathcal N(\rho x_1, 1-\rho^2)$ on $x_2 < 0$ |
 
-The factor $\Phi(\cdot)$ is the probability that day 2 is dry given $x_1$. It pulls $X_1$ down to
-the threshold under $\pi$. With $\rho = 0.8$:
+$G_1$ pulls $X_1$ down to the threshold under $\pi$. With $\rho = 0.8$:
 $$E_\pi[X_1] = \frac{\dfrac{1}{2\sqrt{2\pi}} - \dfrac{k}{2\pi}\sqrt{\dfrac{\pi}{2(1+k^2)}}}{\dfrac14 - \dfrac{\arcsin\rho}{2\pi}} = 0.390, \qquad k = \frac{\rho}{\sqrt{1-\rho^2}},$$
 while the forward draw gives $0.795$.
 
+**Why not draw the chain-rule factors.** $G_n$ is an orthant probability in $D(N-n)$ dimensions,
+still $LD = 370$ with the coming days cut at $L$, and it enters every draw of every day. The Gibbs
+sweeps of section 6.3 avoid it.
+
 **Effect on the fit.** The pairwise likelihood scores the forward field's pairs of days as less
 dependent than they are. In replicate 1, given the true $z$:
-
 - the fitted one-day-lag correlation at 0 km is 0.046, against 0.169 for the truth;
 - the same-day correlation is right: 0.690 against 0.692 at 100 km;
 - on the simulated field itself, the fitted $\theta$ beats the true $\theta$ by $34\,113$ in pairwise
@@ -339,7 +385,8 @@ its conditional law under $\pi_\theta$, given the $L$ previous and the $L$ next 
 $$\pi_\theta(x_n \mid x_{-n}) \;\propto\; \varphi_D(x_n;\, m_n, V)\; \mathbf 1\{x_n \in A_n\},$$
 $$m_n = G\,\big[x_{n-L:n-1};\, x_{n+1:n+L}\big], \qquad G = C_{n,\rm nb}\, C_{\rm nb,nb}^{-1}, \qquad V = C_\theta(0) - G\, C_{{\rm nb},n},$$
 where "nb" stands for the $2L$ neighbouring days.
-
+- **No $G_n$.** The $L$ next days' values already lie in their own regions $A_{n+1}, \dots, A_{n+L}$,
+  so each draw is truncated to $A_n$ alone.
 - **Same law kept.** Each sweep leaves $\pi_\theta$ unchanged, so the field approaches $\pi_\theta$ as sweeps add up.
 - **Cost.** By stationarity, $G$ ($D \times 2LD = 37 \times 740$) and $V$ are computed once,
   plus variants for the first and last $L$ days. Each draw is a 37-dimensional truncated normal,
@@ -347,7 +394,6 @@ where "nb" stands for the $2L$ neighbouring days.
 - **In the code.** `simulate` uses it with `SWEEPS = 3`. `simulate_latent_field` is unchanged.
 
 **Checks.**
-
 - **Small cases.** 1 day, 2 days, and fewer days than $L$ all run, and the constraints always hold.
   `sweeps = 0` returns the forward draw exactly.
 - **Two days, one site, $\rho = 0.8$** (4000 runs, 2 standard errors $\approx 0.019$):
@@ -398,7 +444,6 @@ probably above the fitted 0.169.
 ### 6.5 Options
 
 **(a) Simulate from $\pi_\theta$, keep the fit.** This is what the code does now.
-
 - The generator becomes the model as written, the Gaussian field given the occurrences.
 - The remaining bias is the estimator's under that model; the bootstrap is there to measure it.
   Report it, or correct for it:
@@ -418,7 +463,6 @@ has about $0.56 \times 37 \times 18\,627 \approx 3.9\times10^5$ dimensions and d
 because the dry values of day $n$ enter $P_{n+1}, \dots, P_{n+L}$. The pairwise likelihood works
 for $\pi_\theta$ because Gaussian marginals stay Gaussian; the factors $1/P_n$ break that for
 $q_\theta$. Possible routes:
-
 - **Indirect inference:** keep the pairwise estimate $\hat\beta$ as an auxiliary statistic and find
   $$\hat\theta = \arg\min_\theta \Big\| \hat\beta_{\rm data} - \frac1H \sum_{h=1}^H \hat\beta\big(X^{(h)}_\theta\big) \Big\|,$$
   or, cheaper, solve $\frac1H \sum_h \nabla_\beta \ell_{\rm pair}\big(\hat\beta_{\rm data};\, X^{(h)}_\theta\big) = 0$.

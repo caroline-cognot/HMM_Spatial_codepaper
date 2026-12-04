@@ -46,8 +46,8 @@ const MAXITER_SPATIAL = 50              # EM iterations of the spatial HMM
 const DEGREE_RAIN = 2                    # trigonometric degree of the margins
 const WET = 0.1                          # smallest wet-day amount, mm
 const SMALL = 1.0                        # amounts in [WET, SMALL] are uniform, those above SMALL + EGPD
-const SHRINKAGE = 1.0                    # weight of ‖θ - θ pooled‖² in the margins of each state
-const SHRINKAGE_ξ = 10.0                 # more on the seasonal harmonics of ξ
+const SHRINKAGE = 0.0                    # weight of ‖θ - θ pooled‖² in the margins of each state; 0, the paper's fit
+const SHRINKAGE_ξ = 0.0                  # more on the seasonal harmonics of ξ; 1 and 10 tame the tails (CHANGES.md 3.2)
 # latent field
 const LAG = 10                           # days each simulated day is conditioned on
 const SWEEPS = 3                         # Gibbs sweeps of the simulated latent field after its forward draw
@@ -94,8 +94,8 @@ end
 """
     fit_margins(R, z, n2t) -> NamedTuple
 
-Coefficients `(; p, κ, σ, ξ)` of the rain margins in each state of `z`, started from and shrunk
-toward a fit with the states pooled.
+Coefficients `(; p, κ, σ, ξ)` of the rain margins in each state of `z`, started from a fit with
+the states pooled and shrunk toward it by `SHRINKAGE` and `SHRINKAGE_ξ`.
 """
 function fit_margins(R, z, n2t)
     D, n = size(R, 1), 2DEGREE_RAIN + 1
