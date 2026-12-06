@@ -317,7 +317,7 @@ As in section 6.5, $a, \beta, \delta$ are weakly identified one by one while $C_
 well identified. Each $\theta$ wins on its own latent field, by 197 and by 100 in pairwise loglikelihood.
 
 **Simulations of 1973–2023**, three per fit (seeds 1–3), started as in `simulation_study.jl`, with
-the Gibbs latent field (`SWEEPS = 3`); the paper's fit with its own distances:
+the Gibbs latent field (3 sweeps, section 6.3); the paper's fit with its own distances:
 
 | | Wet share | Mean wet amount | Days > 100 mm | > 200 mm | > 1000 mm | Largest day |
 |---|---|---|---|---|---|---|
@@ -360,7 +360,6 @@ In `fit_real_data.jl`:
 | `MAXITER_SPATIAL` | 20 | spatial EM iterations; the peak comes by 6 (real data) or 15 (simulated) |
 | `SHRINKAGE`, `SHRINKAGE_ξ` | 0, 0 | weights toward the pooled margins; 1 and 10 tame the tails (section 3.2) |
 | `LAG` | 10 | days a simulated day is conditioned on |
-| `SWEEPS` | 3 | Gibbs sweeps of the simulated latent field (section 6) |
 
 ---
 
@@ -467,7 +466,8 @@ where "nb" stands for the $2L$ neighbouring days.
 - **Cost.** By stationarity, $G$ ($D \times 2LD = 37 \times 740$) and $V$ are computed once,
   plus variants for the first and last $L$ days. Each draw is a 37-dimensional truncated normal,
   as in the forward pass, so a sweep costs about one forward pass (15–20 s).
-- **In the code.** `simulate` uses it with `SWEEPS = 3`. `simulate_latent_field` is unchanged.
+- **In the code.** `simulate_latent_field_gibbs`, kept for comparison. `simulate` (bootstrap and
+  `paper_figures_data.jl`) draws the field forward with `simulate_latent_field`, as the paper does.
 
 **Checks.**
 - **Small cases.** 1 day, 2 days, and fewer days than $L$ all run, and the constraints always hold.

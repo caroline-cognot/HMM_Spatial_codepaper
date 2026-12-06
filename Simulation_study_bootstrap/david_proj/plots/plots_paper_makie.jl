@@ -2,19 +2,20 @@
 #
 #     julia --threads=auto plots/plots_paper_makie.jl    # writes plots/figures/*.pdf
 #
-# The figures of `41Plots_for_paper/plots_paper_makie.jl` for the fits of `david_proj`, with the plot functions of
-# StochasticWeatherGenerators.jl (`errorline!`, `errorlinehist!`, `map_with_stations`, `pmf_spell`, ...) and the
-# style of its tutorials. It reads
+# The figures of `41Plots_for_paper/plots_paper_makie.jl` for the fits of `david_proj`, with its labels, legends and
+# layouts, drawn with the plot functions of StochasticWeatherGenerators.jl (`errorline!`, `errorlinehist!`,
+# `map_with_stations`, `pmf_spell`, ...). It reads
 # - `results/real_data_fit.jld2` (`fit_real_data.jl`): the spatial HMM, its Viterbi path ẑ, the margins and the covariance;
 # - `results/hmm_selection/` (`hmm_selection.jl`): the spatial HMMs with K = 1, …, 6 states and degrees 0, 1, 2;
-# - `results/simulations.jld2` and `results/margins_pooled.jld2` (`paper_figures_data.jl`): the simulated members
-#   and the margins with the states pooled;
+# - `results/simulations.jld2`, `results/occurrence_models.jld2` and `results/margins_pooled.jld2`
+#   (`paper_figures_data.jl`): the simulated members of the model, those of the models of the occurrences it is
+#   compared to in the ROR figures (spatial HMM with one state, HMM with independent sites), and the margins with
+#   the states pooled;
 # - the ECA&D data, as `fit_real_data.jl` does.
 # The environment is `plots/`, apart from the one of the fits: run `Pkg.instantiate()` in it once. `pdfcrop` crops
 # the figures and must be on the PATH.
 #
-# Not plotted, since `david_proj` fits neither: the HMM with independent sites (HMM1_Ind_K4) and the spatial HMM
-# without local memory (HMM0_Spa_K4) of the ROR figures.
+# Not plotted, since `david_proj` does not fit it: the spatial HMM without local memory (HMM0_Spa_K4) of the ROR spells.
 
 using Pkg
 Pkg.activate(@__DIR__)
@@ -34,7 +35,6 @@ const PROJECT = dirname(@__DIR__)   # david_proj
 include(joinpath(PROJECT, "ecad_data.jl"))        # load_ecad_rain
 include(joinpath(PROJECT, "rain_margins.jl"))     # EGPD
 include(joinpath(PROJECT, "gaussian_field.jl"))   # GneitingMatern, covariance, simulate_latent_field, rain_amounts
-include(joinpath(pkgdir(StochasticWeatherGenerators), "examples", "utilities_plot.jl"))   # savefigcrop
 
 # ## Settings
 
@@ -53,7 +53,9 @@ const STATIONS_PLOT = [6, 21, 1, 3, 14, 16]          # the six stations of the p
 plots_colors = [RGBf(0.0, 0.606, 0.979), RGBf(0.889, 0.436, 0.278), RGBf(0.242, 0.643, 0.304), RGBf(0.764, 0.444, 0.824),
     RGBf(0.676, 0.556, 0.094), RGBf(0.0, 0.666, 0.681), RGBf(0.931, 0.367, 0.576), RGBf(0.777, 0.51, 0.146)] # Plots.jl default colors
 
-set_theme!(theme_latexfonts(); fontsize=16, palette=(color=plots_colors,))
+set_theme!(theme_latexfonts(); fontsize=18, palette=(color=plots_colors,))
+
+fontsize_wide = 22 # font of the figures with 4 columns of panels, shrunk more to fit the text width
 
 my_palette(K) = plots_colors[my_color.(1:K, K)] # blue for k = 1 (∼wetter) and orange for k = K (∼driest)
 
@@ -61,13 +63,41 @@ month_days = vcat(dayofyear_Leap.(Date.(2000, 1:12)), 366) # x ticks for day of 
 
 month_letters = vcat(string.(first.(monthabbr.(1:12))), "");
 
-legend_simu = ([PolyElement(color=:grey, alpha=0.4), PolyElement(color=:red, alpha=0.5), LineElement(color=:red), LineElement(color=:blue)],
-    [L"Simu $q_{0,100}$", L"Simu $q_{25,75}$", L"Simu $q_{50}$", "Obs"]) # legend of the simulation envelopes vs observations
+proba_ticks = (0:0.25:1, ["0", "0.25", "0.5", "0.75", "1"]) # y ticks of the probability plots
+
+legend_simu = ([PolyElement(color=:grey, alpha=0.5), [PolyElement(color=:red, alpha=0.5), LineElement(color=:red)], LineElement(color=:blue)],
+    [L"Simu $q_{0,100}$", L"Simu $q_{25,75}$", "Obs"]) # legend of the simulation envelopes vs observations
 
 band_legend(color) = [PolyElement(color=(color, 0.18)), PolyElement(color=(color, 0.72), points=Point2f[(0, 1 / 3), (1, 1 / 3), (1, 2 / 3), (0, 2 / 3)]),
     LineElement(color=color)] # legend of the 0-100 and 25-75 envelopes
 
 # ## Functions
+
+"""
+    savefigcrop(fig, name, path) -> String
+
+Save `fig` as `path/name.pdf` with its white margins cropped by `pdfcrop`.
+"""
+function savefigcrop(fig, name, path)
+    file = joinpath(path, name * ".pdf")
+    mktempdir() do dir # cropped outside `path`, then copied once, retrying while Dropbox or a PDF viewer locks the file
+        cd(dir) do # on Windows, pdfcrop has permission issues outside of the current folder
+            save("figure.pdf", fig)
+            run(pipeline(`pdfcrop figure.pdf figure-crop.pdf`, stdout=devnull))
+        end
+        for attempt in 1:20
+            try
+                cp(joinpath(dir, "figure-crop.pdf"), file; force=true)
+                break
+            catch e
+                e isa Base.IOError || rethrow()
+                attempt == 20 && error("$file stays locked: close it if it is open in a PDF viewer")
+                sleep(0.5)
+            end
+        end
+    end
+    return file
+end
 
 """
     periodic_hmm(θ, distances) -> ARPeriodicHMMSpatial
@@ -95,7 +125,7 @@ end
 
 Sum of `r` over each day and its `n - 1` previous days, fewer at the start.
 """
-rolling_sum(r, n) = [sum(view(r, max(1, i - n + 1):i)) for i in eachindex(r)]
+rolling_sum(r, n) = [sum(view(r, max(1, i-n+1):i)) for i in eachindex(r)]
 
 """
     exceedance_ratio(R, threshold) -> Vector
@@ -117,9 +147,9 @@ ratio_pmf(r, days, D) = counts(round.(Int, D .* r[days]), 0:D) ./ length(days)
 `ℙ(Yᵢ = 0, Yⱼ = 0)` and `ℙ(Yᵢ = 0, Yⱼ = 1)` on `days`, then the same with `Yⱼ` of the previous day.
 """
 function pair_probabilities(Y, days)
-    lagged = days[findall(==(1), diff(days)).+1]   # the days whose previous day is in `days`
+    lagged = days[findall(==(1), diff(days)) .+ 1]   # the days whose previous day is in `days`
     dry, wet = 1.0 .- Y[:, days], Float64.(Y[:, days])
-    dry_lagged, dry_previous, wet_previous = 1.0 .- Y[:, lagged], 1.0 .- Y[:, lagged.-1], Float64.(Y[:, lagged.-1])
+    dry_lagged, dry_previous, wet_previous = 1.0 .- Y[:, lagged], 1.0 .- Y[:, lagged .- 1], Float64.(Y[:, lagged .- 1])
     n, m = length(days), length(lagged)
     return (dry * dry' / n, dry * wet' / n, dry_lagged * dry_previous' / m, dry_lagged * wet_previous' / m)
 end
@@ -182,8 +212,8 @@ p_brf = let
         Y = rand(SPSM.SpatialBernoulli(ρ, fill(λ, length(locations)), h))
         ax = Axis(fig[i, j], limits=(0, 2, 0, 2), width=120, height=120)
         heatmap!(ax, xg, xg, Float64.(reshape(Y, length(xg), length(xg))), colormap=:binary, colorrange=(0, 1))
-        i < length(λs) && hidexdecorations!(ax, ticks=false)
-        j > 1 && hideydecorations!(ax, ticks=false)
+        i < length(λs) && hidexdecorations!(ax)
+        j > 1 && hideydecorations!(ax)
     end
     for (i, λ) in enumerate(λs)
         Label(fig[i, 0], L"\lambda = %$λ", tellheight=false)
@@ -191,7 +221,8 @@ p_brf = let
     for (j, ρ) in enumerate(ρs)
         Label(fig[0, j], L"\rho = %$ρ", tellwidth=false)
     end
-    Legend(fig[1:2, 4], [PolyElement(color=:black), PolyElement(color=:white, strokecolor=:black, strokewidth=1)], [L"Y = 1", L"Y = 0"], framevisible=false)
+    Label(fig[1:2, 0], L"$Y=1: \blacksquare$\n$Y=0: □$", tellheight=false) # between the two λ
+    colgap!(fig.layout, 35) # the tick labels 2.0 and 0.0 of neighbour panels apart
     resize_to_layout!(fig)
     fig
 end
@@ -210,12 +241,14 @@ p_transforms = let
     colors = plots_colors[[1, 3, 4]]
     fig = Figure()
     for i in eachindex(G)
-        ax = Axis(fig[1, i], title=titles[i], xlabel=L"v", ylabel=L"G(v)", limits=(0, 1, 0, 1), width=144, height=216)
-        i > 1 && hideydecorations!(ax, grid=false, ticks=false)
+        ax = Axis(fig[1, i], title=titles[i], xlabel=L"v", ylabel=L"G(v)", limits=(0, 1, 0, 1), yticks=proba_ticks, width=144, height=216)
+        i > 1 && hideydecorations!(ax)
         lines!(ax, v, v, color=:red, linewidth=1.5, linestyle=:dash)
         lines!(ax, v, G[i], color=colors[i], linewidth=2)
     end
-    Legend(fig[1, 4], [LineElement(color=:red, linestyle=:dash); [LineElement(color=c, linewidth=2) for c in colors]], [L"y = v"; labels], framevisible=false)
+    colgap!(fig.layout, 1, 32) # the tick labels 1.0 and 0.0 of neighbour panels apart
+    colgap!(fig.layout, 2, 32)
+    Legend(fig[1, 4], [LineElement(color=:red, linestyle=:dash); [LineElement(color=c, linewidth=2) for c in colors]], [L"y = v"; labels])
     resize_to_layout!(fig)
     fig
 end
@@ -243,14 +276,14 @@ p_conditional = let
     wet = vec(Y)
     markers = [y ? :circle : :cross for y in wet]
     fig = Figure()
-    ax1 = Axis(fig[1, 1], xlabel=L"s", ylabel="Latent Gaussian value", limits=(nothing, nothing, -4.5, 4.5), width=380, height=300)
+    ax1 = Axis(fig[1, 1], ylabel="Multivariate Normal Value", limits=(nothing, nothing, -4.5, 4.5), width=380, height=300)
     hlines!(ax1, quantile(Normal(), pdry[1]), color=:red, label=L"\Phi^{-1}(\mathbb{P}(Y_s = 0))")
     scatter!(ax1, x[.!wet], X[.!wet, 1], color=plots_colors[1], marker=:cross, label=L"X_R(s) \mid Y_s = 0")
     scatter!(ax1, x[wet], X[wet, 1], color=plots_colors[1], marker=:circle, label=L"X_R(s) \mid Y_s = 1")
-    axislegend(ax1, position=:rb, framevisible=false)
-    ax2 = Axis(fig[1, 2], xlabel=L"s", ylabel="Rain amount (mm)", width=380, height=300)
+    axislegend(ax1, position=:rb)
+    ax2 = Axis(fig[1, 2], xlabel=L"s", ylabel="Precip amount (mm)", width=380, height=300)
     scatter!(ax2, x, R[:, 1], color=plots_colors[3], marker=markers, label=L"R_s")
-    axislegend(ax2, position=:rt, framevisible=false)
+    axislegend(ax2, position=:rt)
     resize_to_layout!(fig)
     fig
 end
@@ -260,14 +293,30 @@ savefigcrop(p_conditional, "Example_conditional_generation_dim1", FIGURES)
 
 # ## The stations
 
+"""
+    station_map(selected; station_name = nothing) -> Figure
+
+Map of the stations, red where `selected` is 1 and black elsewhere, with their bold `station_name` above them.
+"""
+function station_map(selected; station_name=nothing)
+    return with_theme(theme_latexfonts(); fontsize=15) do
+        fig = map_with_stations(obs.LON, obs.LAT, selected; colormap=[:black, :red], colorrange=(0, 1), precision_scale=50, LON_min=-5.5, LON_max=10.5)
+        if station_name !== nothing
+            ax = only(filter(c -> c isa GeoAxis, fig.content))
+            text!(ax, obs.LON, obs.LAT; text=station_name, color=:black, font=:bold, offset=(-7, 4), align=(:center, :bottom))
+        end
+        fig
+    end
+end
+
 selected = [s in STATIONS_PLOT ? 1 : 0 for s in 1:D]
 
-p_map_staid = map_with_stations(obs.LON, obs.LAT, selected; station_name=string.(STAID), precision_scale=50, LON_min=-6, LON_max=10)
+p_map_staid = station_map(selected; station_name=string.(STAID))
 
 #-
 savefigcrop(p_map_staid, "map_rien", FIGURES)
 
-p_map = map_with_stations(obs.LON, obs.LAT, selected; precision_scale=50, LON_min=-6, LON_max=10)
+p_map = station_map(selected)
 
 #-
 savefigcrop(p_map, "map_rien2", FIGURES)
@@ -276,7 +325,7 @@ savefigcrop(p_map, "map_rien2", FIGURES)
 
 heights = let
     lines = readlines(joinpath(ECAD, "stations.txt"))
-    rows = [strip.(split(l, ',')) for l in lines[findfirst(startswith("STAID"), lines)+1:end] if !isempty(strip(l))]
+    rows = [strip.(split(l, ',')) for l in lines[(findfirst(startswith("STAID"), lines)+1):end] if !isempty(strip(l))]
     Dict(parse(Int, r[1]) => parse(Int, r[6]) for r in rows)
 end
 
@@ -288,35 +337,39 @@ pretty_table(station_table; backend=:latex, column_labels=["ID", "Name", "Lat", 
     "Max dry spell duration (days)", "Max daily rainfall", "Mean rainfall"])
 
 # ## Number of hidden states and degree: ICL
-filter_deg_0 =true
+#
+# ICL = log p(Y, ẑ | θ̂) - dof log(N) / 2, ẑ the Viterbi path and N the number of days: larger is better.
+filter_deg_0 = true
 
 selection = let
     files = [(K, d, joinpath(RESULTS, "hmm_selection", "K$(K)_degree$(d).jld2")) for K in KS for d in DEGREES]
     missing_fits = [(K, d) for (K, d, file) in files if !isfile(file)]
     isempty(missing_fits) || println("fits missing from results/hmm_selection: ", missing_fits)
     map(filter(f -> isfile(f[3]), files)) do (K, d, file)
-        k, N, ℓ, ℓc = JLD2.load(file, "dof", "nobs", "loglikelihood", "complete_loglikelihood")
-        (; K, degree=d, bic=-2ℓ + k * log(N), icl=-2ℓc + k * log(N)) # the criteria of hmm_selection.jl: smaller is better
+        k, N, ℓc = JLD2.load(file, "dof", "nobs", "complete_loglikelihood")
+        (; K, degree=d, icl=ℓc - k * log(N) / 2)
     end
 end
 
 if filter_deg_0
     filter!(r -> r.degree != 0, selection)
-    println("ICL for degree 0 only")
+    println("ICL without degree 0")
 end
-best = argmin(r -> r.icl, selection)
+best = argmax(r -> r.icl, selection)
 
-println("Smallest ICL: K = $(best.K), degree = $(best.degree)")
+println("Largest ICL: K = $(best.K), degree = $(best.degree)")
+
+degrees_selection = sort(unique(r.degree for r in selection))
 
 p_icl = let
     markers = [:circle, :utriangle, :diamond]
-    degrees = sort(unique(r.degree for r in selection))
+    colors = plots_colors[[1, 3, 4]] # of the degrees 0, 1, 2
     fig = Figure()
     ax = Axis(fig[1, 1], xlabel=L"K", ylabel="ICL", xticks=KS, width=400, height=300)
-    beeswarm!(ax, [r.K for r in selection], [r.icl for r in selection]; color=[plots_colors[r.degree+1] for r in selection],
+    beeswarm!(ax, [r.K for r in selection], [r.icl for r in selection]; color=[colors[r.degree+1] for r in selection],
         marker=[markers[r.degree+1] for r in selection], markersize=14)
-    Legend(fig[1, 2], [MarkerElement(color=plots_colors[d+1], marker=markers[d+1], markersize=14) for d in degrees],
-        [L"\mathrm{deg} = %$d" for d in degrees], framevisible=false)
+    axislegend(ax, [MarkerElement(color=colors[d+1], marker=markers[d+1], markersize=14) for d in degrees_selection],
+        [L"\text{deg} = %$d" for d in degrees_selection]; nbanks=2, position=:rb)
     resize_to_layout!(fig)
     fig
 end
@@ -328,8 +381,8 @@ savefigcrop(p_icl, "ICL_m$(order)", FIGURES)
 
 icl = Dict((r.K, r.degree) => r.icl for r in selection)
 
-pretty_table([round(get(icl, (K, d), NaN), digits=1) for d in DEGREES, K in KS]; backend=:latex,
-    column_labels=["K = $K" for K in KS], row_labels=["deg = $d" for d in DEGREES])
+pretty_table([round(get(icl, (K, d), NaN), digits=1) for d in degrees_selection, K in KS]; backend=:latex,
+    column_labels=["K = $K" for K in KS], row_labels=["deg = $d" for d in degrees_selection])
 
 # ## Rain in the data
 
@@ -341,7 +394,7 @@ p_raincharac = let
         row, col = fldmod1(idx, 3)
         ax = Axis(fig[row, col], title="$(station_name[s]) - $(STAID[s])", ylabel=(col == 1 ? "Rain (mm)" : ""),
             xticks=(month_days, month_letters), limits=(0, 367, 0, 10.5), width=212, height=170)
-        ax2 = Axis(fig[row, col], yaxisposition=:right, ylabel=(col == 3 ? L"\mathbb{P}(R > 0)" : ""), limits=(0, 367, 0, 1.05),
+        ax2 = Axis(fig[row, col], yaxisposition=:right, ylabel=(col == 3 ? L"\mathbb{P}(R > 0)" : ""), limits=(0, 367, 0, 1.05), yticks=proba_ticks,
             yticklabelcolor=plots_colors[2], ylabelcolor=plots_colors[2], ytickcolor=plots_colors[2])
         hidespines!(ax2)
         hidexdecorations!(ax2)
@@ -360,8 +413,14 @@ savefigcrop(p_raincharac, "raincharac", FIGURES)
 #
 # Mean rain probability per hidden state `k`, the previous day dry (`h = 0`) or wet (`h = 1`)
 
-p_map_proba = [map_with_stations(obs.LON, obs.LAT, [[mean(hmm.B[k, :, s, h]) for s in 1:D] for k in 1:K]; colorbar_show=true,
-    colorbar_label=L"\overline{\lambda_{k,s,%$(h - 1)}}", precision_scale=50, LON_min=-6, LON_max=10) for h in axes(hmm.B, 4)]
+p_map_proba = map(axes(hmm.B, 4)) do h
+    fig = map_with_stations(obs.LON, obs.LAT, [[mean(hmm.B[k, :, s, h]) for s in 1:D] for k in 1:K]; colorbar_show=true,
+        colorbar_label=L"\overline{\lambda_{k,s,%$(h - 1)}}", precision_scale=50)
+    for ax in filter(c -> c isa GeoAxis, fig.content) # the stations of the panels circled
+        scatter!(ax, obs.LON[STATIONS_PLOT], obs.LAT[STATIONS_PLOT]; markersize=12, color=:transparent, strokecolor=:black, strokewidth=2)
+    end
+    fig
+end
 
 #-
 savefigcrop(p_map_proba[1], "RainProbaMap$(SUFFIX)_previousdry", FIGURES)
@@ -373,15 +432,15 @@ p_rain_proba = let
     for (idx, s) in enumerate(STATIONS_PLOT)
         row, col = fldmod1(idx, 3)
         ax = Axis(fig[row, col], title=station_name[s], ylabel=(col == 1 ? L"\lambda_{k,s,h}^{(t)}" : ""), limits=(0, 367, 0, 1),
-            yticks=0:0.2:1, xticks=(month_days, month_letters), width=212, height=170)
+            yticks=proba_ticks, xticks=(month_days, month_letters), width=212, height=170)
         col > 1 && hideydecorations!(ax, grid=false, ticks=false)
         for k in 1:K, (h, linestyle) in zip(axes(hmm.B, 4), (:solid, :dash))
-            lines!(ax, 1:T, hmm.B[k, :, s, h], color=my_pal[k], linewidth=2.5, linestyle=linestyle)
+            lines!(ax, 1:T, hmm.B[k, :, s, h], color=my_pal[k], linewidth=3, linestyle=linestyle)
         end
         hlines!(ax, 0.5, color=:black, linestyle=:dot)
     end
     Legend(fig[:, 4], [LineElement(color=:black, linestyle=:solid); LineElement(color=:black, linestyle=:dash); [LineElement(color=my_pal[k]) for k in 1:K]],
-        [L"h = 0"; L"h = 1"; [L"k = %$k" for k in 1:K]], framevisible=false)
+        [L"h = 0"; L"h = 1"; [L"k = %$k" for k in 1:K]])
     resize_to_layout!(fig)
     fig
 end
@@ -393,12 +452,12 @@ savefigcrop(p_rain_proba, "RainProba$(SUFFIX)", FIGURES)
 p_range = let
     hmm_K1 = periodic_hmm(JLD2.load(joinpath(RESULTS, "hmm_selection", "K1_degree$(degree).jld2"), "hmm"), distances)
     fig = Figure()
-    ax = Axis(fig[1, 1], ylabel=L"Spatial scale $\rho_{CY,k}^{(t)}$ (km)", xticks=(month_days, month_letters), limits=(0, 367, nothing, nothing), width=500, height=300)
+    ax = Axis(fig[1, 1], ylabel=L"Spatial scale $\rho_{CY,k}^{(t)}$ (km)", xticks=(month_days, month_letters), limits=(0, 367, 100, 530), width=500, height=380) # room for the legend
     for k in 1:K
         lines!(ax, 1:T, hmm.R[k, :], color=my_pal[k], label=L"k = %$k", linewidth=3)
     end
     lines!(ax, 1:T, hmm_K1.R[1, :], color=:black, linestyle=:dash, label=L"K = 1", linewidth=3)
-    Legend(fig[1, 2], ax, framevisible=false)
+    axislegend(ax, position=:lt, nbanks=K)
     resize_to_layout!(fig)
     fig
 end
@@ -411,13 +470,13 @@ p_transition = let
     fig = Figure()
     for k in 1:K
         row, col = fldmod1(k, 2)
-        ax = Axis(fig[row, col], limits=(0, 367, 0, 1), xticks=(month_days, month_letters), width=400, height=200)
+        ax = Axis(fig[row, col], limits=(0, 367, 0, 1), yticks=proba_ticks, xticks=(month_days, month_letters), width=310, height=175)
         col > 1 && hideydecorations!(ax, grid=false, ticks=false)
         for l in 1:K
-            lines!(ax, 1:T, hmm.A[k, l, :], color=my_pal[l], linewidth=1.75, label=L"Q_{%$(k)\to %$(l)}")
+            lines!(ax, 1:T, hmm.A[k, l, :], color=my_pal[l], linewidth=1.75, label=L"Q^{(t)}(%$k, %$l)")
         end
         hlines!(ax, 0.5, color=:black, linestyle=:dot)
-        axislegend(ax, position=:ct, nbanks=K, framevisible=false, colgap=6, patchlabelgap=2)
+        axislegend(ax, position=:ct, nbanks=K, labelsize=14, patchlabelgap=0, colgap=6, framevisible=false)
     end
     resize_to_layout!(fig)
     fig
@@ -458,22 +517,22 @@ margins_pooled = let file = joinpath(RESULTS, "margins_pooled.jld2")
 end
 
 function p_margins(stations)
-    panels = [(:p, L"p_{k,s}^{(t)}"), (:σ, L"\sigma_{k,s}^{(t)}"), (:ξ, L"\xi_{k,s}^{(t)}"), (:κ, L"\kappa_{k,s}^{(t)}")]
-    fig = Figure()
-    for (row, s) in enumerate(stations), (col, (par, ttl)) in enumerate(panels)
-        ax = Axis(fig[row, col], title=(row == 1 ? ttl : ""), xticks=(month_days, month_letters), width=185, height=150)
-        par === :p && ylims!(ax, 0, 1)
-        row < length(stations) && hidexdecorations!(ax, grid=false, ticks=false)
+    panels = [(:p, L"p_{k,s}^{(t)}", proba_ticks), (:σ, L"\sigma_{k,s}^{(t)}", 0:5:25), (:ξ, L"\xi_{k,s}^{(t)}", 0:0.2:1), (:κ, L"\kappa_{k,s}^{(t)}", 0:0.5:2)]
+    ylimss = Dict(:p => (0, 1), :σ => (0, 25), :κ => (0, 2.25)) # ξ fitted to each panel
+    fig = Figure(fontsize=19) # the largest font for which the month letters fit in panels 185 wide
+    for (row, s) in enumerate(stations), (col, (par, ttl, yticks)) in enumerate(panels)
+        ax = Axis(fig[row, col], title=(row == 1 ? ttl : ""), titlesize=22, xticks=(month_days, month_letters), yticks=yticks, width=185, height=150)
         isnothing(margins_pooled) || lines!(ax, 1:T, margins_pooled[par][1, s, :], color=:black)
         for k in 1:K
             lines!(ax, 1:T, margins[par][k, s, :], color=my_pal[k])
         end
+        haskey(ylimss, par) && ylims!(ax, ylimss[par]...)
     end
     for (row, s) in enumerate(stations)
-        Label(fig[row, 0], station_name[s], rotation=π / 2, tellheight=false)
+        Label(fig[row, 0], station_name[s], tellheight=false)
     end
     pooled = isnothing(margins_pooled) ? [] : [LineElement(color=:black)]
-    Legend(fig[:, 5], [pooled; [LineElement(color=my_pal[k]) for k in 1:K]], [isnothing(margins_pooled) ? [] : [L"K = 1"]; [L"k = %$k" for k in 1:K]], framevisible=false)
+    Legend(fig[:, 0], [pooled; [LineElement(color=my_pal[k]) for k in 1:K]], [isnothing(margins_pooled) ? [] : [L"K = 1"]; [L"k = %$k" for k in 1:K]]) # between the station names
     resize_to_layout!(fig)
     return fig
 end
@@ -502,9 +561,9 @@ p_cov = let
     fig = Figure()
     ax = Axis(fig[1, 1], xlabel="Distance h (km)", ylabel="Covariance", width=450, height=300)
     for u in 0:3
-        lines!(ax, h, covariance(field, h, u), linewidth=2, label=L"u = %$u")
+        lines!(ax, h, covariance(field, h, u), linewidth=2, label=L"u = %$u", color=Makie.wong_colors()[u+1])
     end
-    axislegend(ax, position=:rt, framevisible=false)
+    axislegend(ax, position=:rt)
     resize_to_layout!(fig)
     fig
 end
@@ -518,9 +577,19 @@ simulated = JLD2.load(joinpath(RESULTS, "simulations.jld2"))
 
 @assert simulated["STAID"] == STAID && simulated["dates"] == collect(DATES)
 
-Rs, Ys, Ys_K1 = simulated["R"], simulated["Y"], simulated["Y_K1"]; # D × N × Nb
+Rs, Ys = simulated["R"], simulated["Y"]; # D × N × Nb
 
 Nb = size(Rs, 3)
+
+occurrence_models = JLD2.load(joinpath(RESULTS, "occurrence_models.jld2"), "STAID", "dates", "Y_K1", "Y_ind", "hmm_ind")
+
+@assert occurrence_models[1] == STAID && occurrence_models[2] == collect(DATES)
+
+Ys_K1, Ys_ind = occurrence_models[3:4]; # D × N × Nb, the spatial HMM with one state and the HMM with independent sites
+
+@assert size(Ys_K1, 3) == size(Ys_ind, 3) == Nb
+
+K_ind = size(occurrence_models[5].A, 1)
 
 years = year.(DATES)
 
@@ -536,8 +605,8 @@ function p_spells(dw) # dw = 0 for dry spells, 1 for wet spells
     fig = Figure()
     for (idx, s) in enumerate(STATIONS_PLOT)
         row, col = fldmod1(idx, 3)
-        ax = Axis(fig[row, col], title=station_name[s], xlabel=(row == 2 ? "Nb of days" : ""), ylabel=(col == 1 ? "PMF" : ""),
-            yscale=log10, width=212, height=170)
+        ax = Axis(fig[row, col], title=station_name[s], xlabel=(row == 2 ? "Nb of days" : ""), ylabel=(col == 1 ? "Distribution" : ""),
+            yscale=log10, xticks=(dw == 1 ? (0:10:50) : Makie.automatic), width=212, height=170)
         all_spells = [pmf_spell(Ys[s, :, i], dw) for i in 1:Nb]
         histo_spell = pmf_spell(obs.Y[s, :], dw)
         spell_range = 1:1:(1+maximum(vcat(reduce(vcat, all_spells), histo_spell)))
@@ -547,11 +616,12 @@ function p_spells(dw) # dw = 0 for dry spells, 1 for wet spells
         errorlinehist!(ax, all_spells, bins=spell_range, normalization=:probability, errortype=:percentile, percentiles=[25, 75], centertype=:median, color=:red, secondaryalpha=0.5)
 
         errorlinehist!(ax, [histo_spell], bins=spell_range, normalization=:probability, errortype=:percentile, color=:blue, linewidth=1.5, alpha=0.8)
-        xlims!(ax, 0, 2 + 1.5maximum(histo_spell))
+        xlims!(ax, 0, maximum(spell_range) + 2)
         ylims!(ax, 1e-4, 1)
         col > 1 && hideydecorations!(ax, grid=false, ticks=false, minorgrid=false, minorticks=false)
     end
-    Legend(fig[:, 4], legend_simu..., framevisible=false)
+    Legend(fig[:, 4], legend_simu...)
+    rowgap!(fig.layout, 2)
     resize_to_layout!(fig)
     return fig
 end
@@ -599,7 +669,7 @@ function p_quantiles(aggregate, x, xticks; obs_marker=true)
         ylims!(ax, 0, nothing)
     end
     obs_legend = obs_marker ? [LineElement(color=:blue), MarkerElement(color=:blue, marker=:circle)] : LineElement(color=:blue)
-    Legend(fig[:, 4], [band_legend.(colors)..., obs_legend], [L"Simu $q_{90}$", L"Simu $q_{50}$", L"Simu $q_{10}$", "Obs"], framevisible=false)
+    Legend(fig[:, 4], [band_legend.(colors)..., obs_legend], [L"Simu $q_{90}$", L"Simu $q_{50}$", L"Simu $q_{10}$", "Obs"])
     resize_to_layout!(fig)
     return fig
 end
@@ -609,7 +679,7 @@ p_monthly = p_quantiles(r -> [monthly_agg(r, idx_all[:, m]) for m in 1:12], 1:12
 #-
 savefigcrop(p_monthly, "SpaTgen_PeriodicEGPDS_deg2", FIGURES)
 
-p_5days = p_quantiles(r -> (c = rolling_sum(r, 5); [c[idx] for idx in idx_day]), 1:T, (month_days, month_letters); obs_marker=false)
+p_5days = p_quantiles(r -> (c=rolling_sum(r, 5); [c[idx] for idx in idx_day]), 1:T, (month_days, month_letters); obs_marker=false)
 
 #-
 savefigcrop(p_5days, "5daycumulSpaTgen_PeriodicEGPDS_deg2", FIGURES)
@@ -627,7 +697,7 @@ p_acf = let
         scatterlines!(ax, lags, autocor(obs.R[s, :], lags), color=:blue, linewidth=1.5)
     end
     Legend(fig[:, 4], [[PolyElement(color=(plots_colors[2], 0.4)), LineElement(color=plots_colors[2])], [LineElement(color=:blue), MarkerElement(color=:blue, marker=:circle)]],
-        [L"Simu $q_{0,100}$", "Obs"], framevisible=false)
+        [L"Simu $q_{0,100}$", "Obs"])
     resize_to_layout!(fig)
     fig
 end
@@ -640,7 +710,6 @@ savefigcrop(p_acf, "acfrr", FIGURES)
 p_pairwise = let
     titles = [L"\mathbb{P}(Y_{i,n} = 0, Y_{j,n} = 0)", L"\mathbb{P}(Y_{i,n} = 0, Y_{j,n} = 1)",
         L"\mathbb{P}(Y_{i,n} = 0, Y_{j,n-1} = 0)", L"\mathbb{P}(Y_{i,n} = 0, Y_{j,n-1} = 1)"]
-    ticks = ([0, 0.5, 1], ["0", "0.5", "1"])
     fig = Figure()
     for (row, days) in enumerate(idx_seasons)
         P_obs = pair_probabilities(obs.Y, days)
@@ -648,10 +717,10 @@ p_pairwise = let
         Label(fig[row, 0], seasonname[row], tellheight=false)
         for col in eachindex(titles)
             ax = Axis(fig[row, col], title=(row == 1 ? titles[col] : ""), xlabel=(row == length(idx_seasons) ? "Observed" : ""),
-                ylabel=(col == 1 ? "Simulated" : ""), limits=(0, 1, 0, 1), xticks=ticks, yticks=ticks,
-                xminorticks=IntervalsBetween(2), yminorticks=IntervalsBetween(2), xminorgridvisible=true, yminorgridvisible=true, width=165, height=165)
-            ablines!(ax, 0, 1, color=:black, linestyle=:dash, linewidth=1)
+                ylabel=(col == 1 ? "Simulated" : ""), limits=(0, 1, 0, 1), xticks=(0:0.5:1, ["0", "0.5", "1"]), yticks=proba_ticks,
+                xminorticks=IntervalsBetween(2), xminorgridvisible=true, width=165, height=165)
             scatter!(ax, vec(P_obs[col]), vec(mean(P[col] for P in P_members)), markersize=8, color=plots_colors[1])
+            ablines!(ax, 0, 1, color=:black, linestyle=:dash, linewidth=1)
             col > 1 && hideydecorations!(ax, grid=false, ticks=false, minorgrid=false, minorticks=false)
             row < length(idx_seasons) && hidexdecorations!(ax, grid=false, ticks=false, minorgrid=false, minorticks=false)
         end
@@ -665,21 +734,25 @@ savefigcrop(p_pairwise, "probs01", FIGURES)
 
 # ### Correlations, tail dependence and continuity ratio of the amounts
 
+q_tail, dmax = 0.95, 800
+cor_obs, cor_sim = vec_triu(cor(obs.R, dims=2)), vec_triu(mean(cor(Rs[:, :, i], dims=2) for i in 1:Nb))
+tail_obs, tail_sim = vec_triu(corTail(obs.R, q_tail; dims=2)), vec_triu(mean(corTail(Rs[:, :, i], q_tail; dims=2) for i in 1:Nb))
+CR_obs, CR_sim = continuity_ratio(obs.R), mean(continuity_ratio(Rs[:, :, i]) for i in 1:Nb)
+near = .!(isnan.(CR_obs) .| isnan.(CR_sim)) .& (distances .< dmax)
 p_cor = let
-    q_tail, dmax = 0.95, 800
-    cor_obs, cor_sim = vec_triu(cor(obs.R, dims=2)), vec_triu(mean(cor(Rs[:, :, i], dims=2) for i in 1:Nb))
-    tail_obs, tail_sim = vec_triu(corTail(obs.R, q_tail; dims=2)), vec_triu(mean(corTail(Rs[:, :, i], q_tail; dims=2) for i in 1:Nb))
-    CR_obs, CR_sim = continuity_ratio(obs.R), mean(continuity_ratio(Rs[:, :, i]) for i in 1:Nb)
-    near = .!(isnan.(CR_obs) .| isnan.(CR_sim)) .& (distances .< dmax)
     panels = [("Correlations", cor_obs, cor_sim, (-0.1, 1)), (L"Tail index $q = %$q_tail$", tail_obs, tail_sim, (-0.1, 1)),
-        ("Continuity ratio, < $dmax km", CR_obs[near], CR_sim[near], (0, 1.5))]
+        ("CR", CR_obs[near], CR_sim[near], (0, 1.5))]
     fig = Figure()
-    for (col, (ttl, x, y, lims)) in enumerate(panels)
-        ax = Axis(fig[1, col], title=ttl, xlabel="Observations", ylabel=(col == 1 ? "Simulations" : ""), limits=(lims..., lims...),
-            xminorticks=IntervalsBetween(2), yminorticks=IntervalsBetween(2), width=225, height=225)
+    for (col, (name, x, y, lims)) in enumerate(panels)
+        color = plots_colors[[1, 3, 4][col]]
+        ax = Axis(fig[2, col], xlabel="Observations", ylabel=(col == 1 ? "Simulations" : ""), limits=(lims..., lims...), width=225, height=225)
+        scatter!(ax, x, y; color)
         ablines!(ax, 0, 1, color=:black, linestyle=:dash)
-        scatter!(ax, x, y, color=plots_colors[[1, 3, 4][col]])
+        header = col == 3 ? fig[1, col][1, 1] : fig[1, col] # the CR legend above the distance of its pairs
+        Legend(header, [MarkerElement(; color, marker=:circle)], [name], framevisible=false, valign=:top, tellwidth=false, tellheight=true)
     end
+    Label(fig[1, 3][2, 1], "Pairs with distance < $dmax km", fontsize=17, tellwidth=false)
+    rowgap!(fig.layout, 0)
     resize_to_layout!(fig)
     fig
 end
@@ -690,48 +763,51 @@ savefigcrop(p_cor, "corplot", FIGURES)
 # ### Areal ratios: ROR, QER and ROR above 1 mm
 
 """
-    p_ratio(ratio_obs, ratio_models, xlabel; pmf_max = nothing, xmax = 1, maxlag = 10) -> Figure
+    p_ratio(ratio_obs, ratio_models, xlabel; pmf_limits = (0, nothing), pmf_ticks = Makie.automatic, xmax = 1, bandalpha = 0.2, maxlag = 10) -> Figure
 
 Distribution (first row) and autocorrelation (second row) in each season of the daily share of sites `ratio_obs`
 and of its simulations `ratio_models = [label => (members, color), ...]`.
 """
-function p_ratio(ratio_obs, ratio_models, xlabel; pmf_max=nothing, xmax=1, maxlag=10)
+function p_ratio(ratio_obs, ratio_models, xlabel; pmf_limits=(0, nothing), pmf_ticks=Makie.automatic, xmax=1, bandalpha=0.2, maxlag=10)
     x, lags = (0:D) ./ D, 0:maxlag
-    fig = Figure()
+    fig = Figure(fontsize=fontsize_wide)
     axs = [Axis(fig[row, m], title=(row == 1 ? seasonname[m] : ""), xlabel=(row == 1 ? xlabel : "Lag"),
-        ylabel=(m > 1 ? "" : row == 1 ? "PMF" : "ACF"), width=200, height=150) for row in 1:2, m in eachindex(idx_seasons)]
+        ylabel=(m > 1 ? "" : row == 1 ? "Distribution" : "ACF"), width=200, height=150) for row in 1:2, m in eachindex(idx_seasons)]
     for (m, days) in enumerate(idx_seasons)
         for (_, (members, color)) in ratio_models
-            errorline!(axs[1, m], x, stack(ratio_pmf(r, days, D) for r in members); color, secondaryalpha=0.2,
+            errorline!(axs[1, m], x, stack(ratio_pmf(r, days, D) for r in members); color, secondaryalpha=bandalpha,
                 centertype=:median, errortype=:percentile, percentiles=[0, 100])
-            errorline!(axs[2, m], lags, stack(autocor(r[days], lags) for r in members); color, secondaryalpha=0.2,
+            errorline!(axs[2, m], lags, stack(autocor(r[days], lags) for r in members); color, secondaryalpha=bandalpha,
                 centertype=:median, errortype=:percentile, percentiles=[0, 100])
         end
         scatter!(axs[1, m], x, ratio_pmf(ratio_obs, days, D), color=:blue, markersize=6)
         scatter!(axs[2, m], lags, autocor(ratio_obs[days], lags), color=:blue, markersize=7)
-        limits!(axs[1, m], -0.01, xmax, 0, pmf_max)
+        limits!(axs[1, m], -0.05xmax, 1.05xmax, pmf_limits...) # the edge tick labels of neighbour panels apart
+        axs[1, m].yticks = pmf_ticks
     end
     for row in 1:2
         linkyaxes!(axs[row, :]...)
         hideydecorations!.(axs[row, 2:end], grid=false, ticks=false)
     end
-    Legend(fig[:, 5], [[[LineElement(color=c), PolyElement(color=(c, 0.2))] for (_, (_, c)) in ratio_models]; MarkerElement(color=:blue, marker=:circle, markersize=8)],
-        [first.(ratio_models); "Observations"], framevisible=false)
+    Legend(fig[:, 5], [[[LineElement(color=c), PolyElement(color=(c, bandalpha))] for (_, (_, c)) in ratio_models]; MarkerElement(color=:blue, marker=:circle, markersize=8)],
+        [first.(ratio_models); "Observations"])
     resize_to_layout!(fig)
     return fig
 end
 
 """
-    p_ratio_spells(ratio_obs, ratio_models, perc; QQ = [5, 95]) -> Figure
+    p_ratio_spells(ratio_obs, ratio_models, perc; QQ = [5, 95], ncols = 4, xlims = (0.9, 15.5)) -> Figure
 
 Distribution in each season of the length of the spells of days with a share of sites `ratio_obs` at most `perc`, and of
-its simulations `ratio_models = [label => (members, color), ...]`.
+its simulations `ratio_models = [label => (members, color), ...]`, in `ncols` columns of panels.
 """
-function p_ratio_spells(ratio_obs, ratio_models, perc; QQ=[5, 95])
-    fig = Figure()
+function p_ratio_spells(ratio_obs, ratio_models, perc; QQ=[5, 95], ncols=4, xlims=(0.9, 15.5))
+    nrows = cld(length(idx_seasons), ncols)
+    fig = ncols > 3 ? Figure(fontsize=fontsize_wide) : Figure()
     for (m, days) in enumerate(idx_seasons)
-        ax = Axis(fig[1, m], title=seasonname[m], xlabel="Nb of days", ylabel=(m == 1 ? "PMF" : ""), yscale=log10, xticks=0:3:15,
-            limits=(0.9, 15.5, 9e-4, 1), width=220, height=150)
+        row, col = fldmod1(m, ncols)
+        ax = Axis(fig[row, col], title=seasonname[m], xlabel=(row == nrows ? "Nb of days" : ""), ylabel=(col == 1 ? "Probability" : ""),
+            yscale=log10, xticks=0:3:15, limits=(xlims..., 9e-4, 1), width=220, height=150)
         spells_obs = pmf_spell(ratio_obs[days] .≤ perc, 1)
         spells = [[pmf_spell(r[days] .≤ perc, 1) for r in members] for (_, (members, _)) in ratio_models]
         bins = 1:(1+maximum(vcat(spells_obs, reduce(vcat, reduce(vcat, spells)))))
@@ -740,10 +816,10 @@ function p_ratio_spells(ratio_obs, ratio_models, perc; QQ=[5, 95])
                 color=color, secondaryalpha=0.2, alpha=0.6, linewidth=1.5)
         end
         errorlinehist!(ax, [spells_obs], bins=bins, normalization=:probability, errortype=:percentile, color=:blue, linewidth=2)
-        m > 1 && hideydecorations!(ax, grid=false, ticks=false, minorgrid=false, minorticks=false)
+        col > 1 && hideydecorations!(ax, grid=false, ticks=false, minorgrid=false, minorticks=false)
     end
-    Legend(fig[1, 5], [[[LineElement(color=c), PolyElement(color=(c, 0.2))] for (_, (_, c)) in ratio_models]; LineElement(color=:blue)],
-        [first.(ratio_models); "Observations"], framevisible=false)
+    Legend(fig[:, ncols+1], [[[LineElement(color=c), PolyElement(color=(c, 0.2))] for (_, (_, c)) in ratio_models]; LineElement(color=:blue)],
+        [first.(ratio_models); "Observations"])
     resize_to_layout!(fig)
     return fig
 end
@@ -752,10 +828,11 @@ end
 
 ROR_obs = exceedance_ratio(obs.Y, 0)
 
-ROR_models = ["HMM1_Spa_K1" => ([exceedance_ratio(view(Ys_K1, :, :, i), 0) for i in 1:Nb], plots_colors[3]),
-    "HMM1_Spa_K$K" => ([exceedance_ratio(view(Ys, :, :, i), 0) for i in 1:Nb], plots_colors[2])]
+ROR_models = ["HMM$(order)_Ind_K$(K_ind)" => ([exceedance_ratio(view(Ys_ind, :, :, i), 0) for i in 1:Nb], :gray),
+    "HMM$(order)_Spa_K1" => ([exceedance_ratio(view(Ys_K1, :, :, i), 0) for i in 1:Nb], plots_colors[3]),
+    "HMM$(order)_Spa_K$K" => ([exceedance_ratio(view(Ys, :, :, i), 0) for i in 1:Nb], plots_colors[2])]
 
-p_ROR = p_ratio(ROR_obs, ROR_models, "ROR"; pmf_max=0.06)
+p_ROR = p_ratio(ROR_obs, ROR_models, "ROR"; pmf_limits=(0, 0.06))
 
 #-
 savefigcrop(p_ROR, "RORplots$(SUFFIX)", FIGURES)
@@ -771,7 +848,8 @@ savefigcrop(p_ROR_spells[2], "dry_spells_ROR0.2$(SUFFIX)", FIGURES)
 function p_QER(q)
     thresholds = [quantile(r, q) for r in eachrow(obs.R)]
     members = [exceedance_ratio(view(Rs, :, :, i), thresholds) for i in 1:Nb]
-    return p_ratio(exceedance_ratio(obs.R, thresholds), ["Simulations" => (members, plots_colors[2])], L"\mathrm{QER}_{%$q}"; pmf_max=0.6, xmax=0.4)
+    return p_ratio(exceedance_ratio(obs.R, thresholds), ["Simulations" => (members, plots_colors[2])], L"\mathrm{QER}_{%$q}";
+        pmf_limits=(-0.05, 0.6), pmf_ticks=0:0.2:0.8, xmax=0.4, bandalpha=0.4)
 end
 
 p_QER_q95 = p_QER(0.95)
@@ -787,14 +865,14 @@ end
 
 ROR1mm_obs = exceedance_ratio(obs.R, 1.0)
 
-ROR1mm_models = ["HMM1_Spa_K$K" => ([exceedance_ratio(view(Rs, :, :, i), 1.0) for i in 1:Nb], plots_colors[2])]
+ROR1mm_members = [exceedance_ratio(view(Rs, :, :, i), 1.0) for i in 1:Nb]
 
-p_ROR1mm = p_ratio(ROR1mm_obs, ROR1mm_models, L"\mathrm{ROR}_{1.0}"; pmf_max=0.2)
+p_ROR1mm = p_ratio(ROR1mm_obs, ["Simulations" => (ROR1mm_members, plots_colors[2])], L"\mathrm{ROR}_{1.0}"; pmf_limits=(-0.01, 0.2), bandalpha=0.4)
 
 #-
 savefigcrop(p_ROR1mm, "RER_1mm", FIGURES)
 
-p_ROR1mm_spells = p_ratio_spells(ROR1mm_obs, ROR1mm_models, 0.1)
+p_ROR1mm_spells = p_ratio_spells(ROR1mm_obs, ["HMM-SPA - K = $K" => (ROR1mm_members, plots_colors[2])], 0.1; ncols=2, xlims=(0, 13))
 
 #-
 savefigcrop(p_ROR1mm_spells, "dry_spells_ROR1mm0.1$(SUFFIX)", FIGURES)

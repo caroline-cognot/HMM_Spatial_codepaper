@@ -8,10 +8,10 @@
 # `results/hmm_selection/K<K>_degree<degree>.jld2`, and a fit already saved is skipped. Without
 # `SLURM_ARRAY_TASK_ID`, the script then writes the criteria of all fits to `results/hmm_selection.csv`.
 #
-# ICL = -2 log p(Y, ẑ | θ̂) + dof log N, on the scale of `bic`, so smaller is better. ẑ is the
-# Viterbi path, dof counts the coefficients and the K - 1 initial probabilities, and N is the
-# number of days. Caroline's ICL (`13PeriodicHMMSpatialBernoulli/test_real_data.jl`) is -ICL / 2
-# without the initial probabilities.
+# ICL = log p(Y, ẑ | θ̂) - dof log(N) / 2, as Caroline's (`13PeriodicHMMSpatialBernoulli/test_real_data.jl`),
+# so larger is better. ẑ is the Viterbi path, dof counts the coefficients and, unlike Caroline's, the
+# K - 1 initial probabilities, and N is the number of days. BIC = -2 log p(Y | θ̂) + dof log N, as
+# `bic`: smaller is better.
 
 using Pkg
 Pkg.activate(@__DIR__)
@@ -113,12 +113,12 @@ const COLUMNS = (:K, :degree, :dof, :loglikelihood, :complete_loglikelihood, :bi
 """
     criteria(file) -> NamedTuple
 
-The `COLUMNS` of the fit saved in `file`, BIC and ICL on the scale of `bic`: smaller is better.
+The `COLUMNS` of the fit saved in `file`: BIC, smaller is better, and ICL, larger is better.
 """
 function criteria(file)
     K, degree, k, N, ℓ, ℓc = load(file, "K", "degree", "dof", "nobs", "loglikelihood", "complete_loglikelihood")
     return (; K, degree, dof=k, loglikelihood=ℓ, complete_loglikelihood=ℓc,
-        bic=-2ℓ + k * log(N), icl=-2ℓc + k * log(N))
+        bic=-2ℓ + k * log(N), icl=ℓc - k * log(N) / 2)
 end
 
 const TASK = get(ENV, "SLURM_ARRAY_TASK_ID", nothing)
@@ -139,11 +139,11 @@ if TASK === nothing
     rows = [criteria(fit_file(K, degree)) for (K, degree) in MODELS]
     writedlm(TABLE, [permutedims(collect(string.(COLUMNS))); [row[c] for row in rows, c in COLUMNS]], ',')
     icl = Dict((row.K, row.degree) => row.icl for row in rows)
-    println("ICL, smaller is better")
+    println("ICL, larger is better")
     println("K \\ degree", join(lpad.(DEGREES, 14)))
     for K in KS
         println(rpad(K, 10), join(lpad.(round.([icl[K, degree] for degree in DEGREES]; digits=1), 14)))
     end
-    best = argmin(row -> row.icl, rows)
-    println("Smallest ICL: K = $(best.K), degree = $(best.degree)")
+    best = argmax(row -> row.icl, rows)
+    println("Largest ICL: K = $(best.K), degree = $(best.degree)")
 end

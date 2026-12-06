@@ -42,6 +42,7 @@ const TDIST = 0.3                        # the range M-step uses pairs closer th
 const QMC_M = 30                         # quasi-Monte-Carlo points per site in the spatial likelihood
 const STARTS = 5                         # random starts of the HMM with independent sites; the best starts the spatial HMM
 const MAXITER_SPATIAL = 20              # EM iterations of the spatial HMM
+const SOLVER = LBFGS(linesearch=LineSearches.BackTracking())   # optimizer of the M-steps
 # amounts
 const DEGREE_RAIN = 2                    # trigonometric degree of the margins
 const WET = 0.1                          # smallest wet-day amount, mm
@@ -50,7 +51,6 @@ const SHRINKAGE = 0.0                    # weight of ‖θ - θ pooled‖² in t
 const SHRINKAGE_ξ = 0.0                  # more on the seasonal harmonics of ξ; 1 and 10 tame the tails (CHANGES.md 3.2)
 # latent field
 const LAG = 10                           # days each simulated day is conditioned on
-const SWEEPS = 3                         # Gibbs sweeps of the simulated latent field after its forward draw
 const COV_START = [280.0, 2 / 3, 1.0, 0.5, 0.1, 0.5]   # c, a, α, β, δ, ν
 const COV_LOWER = [200.0, 0.1, 0.0, 0.0, 0.0, 0.1]
 const COV_UPPER = [1000.0, 10.0, 1.0, 1.0, 10.0, 10.0]
@@ -67,27 +67,35 @@ function dry_probability(hmm::ARPeriodicHMMSpatial, z, Y, Y_past, n2t)
 end
 
 """
+    fit_independent(Y, Y_past, n2t) -> (hmm, history)
+
+The best of `STARTS` HMMs with independent sites fitted to the occurrences `Y`, each from a random start.
+"""
+function fit_independent(Y, Y_past, n2t)
+    function random_start_fit()
+        slices = fit_mle_all_slices(randARPeriodicHMM(K, T, size(Y, 1), ORDER; ξ=[1; zeros(K - 1)], ref_station=1),
+            Y, Y_past; n2t, robust=true, rand_ini=true, Dirichlet_α=0.8, n_random_ini=1, Yₜ_extanted=[-12, -7, 0, 6, 13])
+        θᴬ, θᴮ = fit_θ!(slices, DEGREE_HMM; verbose=false)   # a starting point: no warning when its least squares stop unconverged
+        return fit_mle(SmoothARPeriodicHMM(slices.a, θᴬ, θᴮ, T), Y, Y_past;
+            n2t, solver=SOLVER, ensemble=EnsembleThreads(), maxiter=10_000, tol=1e-3, robust=true)
+    end
+    fits = @time "independent HMMs" [random_start_fit() for _ in 1:STARTS]
+    println("independent HMM loglikelihoods: ", [round(loglikelihood(history), digits=2) for (_, history) in fits])
+    flush(stdout)
+    return argmax(((_, history),) -> loglikelihood(history), fits)
+end
+
+"""
     fit_occurrences(Y, Y_past, n2t, distances) -> (hmm, history)
 
 The spatial HMM fitted to the occurrences `Y`, started from the best of `STARTS` HMMs with independent sites.
 """
 function fit_occurrences(Y, Y_past, n2t, distances)
-    solver = LBFGS(linesearch=LineSearches.BackTracking())
-    function independent_fit()
-        slices = fit_mle_all_slices(randARPeriodicHMM(K, T, size(Y, 1), ORDER; ξ=[1; zeros(K - 1)], ref_station=1),
-            Y, Y_past; n2t, robust=true, rand_ini=true, Dirichlet_α=0.8, n_random_ini=1, Yₜ_extanted=[-12, -7, 0, 6, 13])
-        θᴬ, θᴮ = fit_θ!(slices, DEGREE_HMM; verbose=false)   # a starting point: no warning when its least squares stop unconverged
-        return fit_mle(SmoothARPeriodicHMM(slices.a, θᴬ, θᴮ, T), Y, Y_past;
-            n2t, solver, ensemble=EnsembleThreads(), maxiter=10_000, tol=1e-3, robust=true)
-    end
-    fits = @time "independent HMMs" [independent_fit() for _ in 1:STARTS]
-    println("independent HMM loglikelihoods: ", [round(loglikelihood(history), digits=2) for (_, history) in fits])
-    independent, _ = argmax(((_, history),) -> loglikelihood(history), fits)
-    flush(stdout)
+    independent, _ = fit_independent(Y, Y_past, n2t)
     θᴿ = [j == 1 ? log(R0) : 0.0 for _ in 1:K, j in 1:(2DEGREE_HMM+1)]
     start = SmoothARPeriodicHMMSpatial(fill(1 / K, K), parameters(independent).A, parameters(independent).B,
         θᴿ, T, distances; QMC_m=QMC_M)
-    return @time "spatial HMM" fit_mle(start, Y, Y_past; n2t, solver, ensemble=EnsembleThreads(),
+    return @time "spatial HMM" fit_mle(start, Y, Y_past; n2t, solver=SOLVER, ensemble=EnsembleThreads(),
         maxiter=MAXITER_SPATIAL, tol=1e-3, maxiters_R=100, tdist=TDIST)
 end
 

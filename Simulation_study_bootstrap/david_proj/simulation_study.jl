@@ -5,7 +5,8 @@
 # The replicate number, `$SLURM_ARRAY_TASK_ID` on a SLURM array, is the random seed.
 #
 # A replicate draws hidden states z, occurrences Y, latent field X and amounts R over 1973-2023
-# from the model fitted to the ECA&D stations, `TRUTH`. Every replicate starts from the occurrences
+# from the model fitted to the ECA&D stations, `TRUTH`; X is drawn forward, as in the paper
+# (`simulate_latent_field`, CHANGES.md 6.2). Every replicate starts from the occurrences
 # observed on 1972-12-31, `Y_past`, and from state `Z_START` on 1973-01-01. It then
 # - refits it with `fit_rain_generator`, the procedure of `fit_real_data.jl`: the rain amounts
 #   given the estimated states ẑ, saved as `margins_z_hat` and `covariance_z_hat`;
@@ -45,7 +46,7 @@ States `z`, occurrences `Y` after `Y_past`, latent field `X`, amounts `R` and dr
 function simulate(truth, n2t, Y_past)
     z, Y = rand(truth.hmm, n2t; Y_past, seq=true)
     pdry = dry_probability(ARPeriodicHMMSpatial(truth.hmm), z, Y, Y_past, n2t)
-    X = simulate_latent_field_gibbs(truth.covariance, truth.distances, Y, pdry; lag=LAG, sweeps=SWEEPS)
+    X = simulate_latent_field(truth.covariance, truth.distances, Y, pdry; lag=LAG)
     R = rain_amounts(X, Y, z, n2t, pdry, rain_distributions(truth.margins, T; a=WET, b=SMALL))
     return (; z, Y, X, R, pdry)
 end
@@ -56,7 +57,7 @@ end
 Simulate the data set of seed `replicate`, refit the chain, and return the file the estimates are saved to.
 """
 function run_replicate(replicate::Integer)
-    file = joinpath(OUTPUT, "replicate_$replicate.jld2")
+    file = joinpath(OUTPUT, "bootstrap", "replicate_$replicate.jld2")
     if !isfile(file)
         Random.seed!(replicate)
         truth = load_truth()
