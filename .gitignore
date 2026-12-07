@@ -4,3 +4,9 @@
 41Plots_for_paper/*.jld2
 23precip_intensity/res_real_data/periodicEGPD_K42_Sim_ZYR.jld2
 23precip_intensity/res_real_data/periodicEGPD_K42_Sim_ZYR_v1and2.jld2
+Simulation_study_bootstrap/david_proj/results/bootstrap/*
+Simulation_study_bootstrap/david_proj/results/simulations.jld2
+Simulation_study_bootstrap/david_proj/results/simulations*
+Simulation_study_bootstrap/david_proj/results/margins*
+Simulation_study_bootstrap/david_proj/results/occurrence*
+Simulation_study_bootstrap/david_proj/plots/Manifest.toml
