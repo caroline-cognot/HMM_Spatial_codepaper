@@ -589,6 +589,56 @@ end
 
 savefigcrop("./plots_paper/raincharac.pdf", fig_month_RR)
 
+@time "*Plot daily mean and rain probability" begin
+    fig_month_RR = Figure(fontsize=19)
+
+idx = 30 # montpellier
+     j=30
+
+        # Main axis for rain amount
+        ax = Axis(fig_month_RR[1,1],
+            title = "$(station_50Q.STANAME[j]) - $(station_50Q.STAID[j])",
+            xlabel="",
+            ylabel=("mean rain (mm)" ),
+             yaxisposition=:left,
+            yticklabelcolor=mycolors[1],
+            ylabelcolor=mycolors[1],
+            ytickcolor=mycolors[1])
+
+        # Month ticks
+        month_days = dayofyear_Leap.(Date.(2000, 1:12))
+        month_labels = [string(monthabbr(m)[1]) for m in 1:12]
+        ax.xticks = (vcat(month_days, 366), vcat(month_labels, ""))
+
+        # Observed mean rainfall
+        obs_data = [mean(daily_rain_histo[j][m]) for m in 1:366]
+        lines!(ax, 1:366, obs_data; color=mycolors[1], linewidth=1.5, label="Mean rain")
+
+        # --- Second y-axis for rain probability ---
+        ax2 = Axis(fig_month_RR[1,1],
+            yaxisposition=:right,
+            ylabel=(L"\mathbb{P}(R>0)"),
+            yticklabelcolor=mycolors[4],
+            ylabelcolor=mycolors[4],
+            ytickcolor=mycolors[4])
+        hidespines!(ax2)
+        hidexdecorations!(ax2)
+        linkxaxes!(ax, ax2)
+
+        # Compute daily probability of rain
+        prob_rain = [mean(daily_rain_prob[j][m]) for m in 1:366]
+
+        lines!(ax2, 1:366, prob_rain; color=mycolors[4], linewidth=1.5, label="Rain prob.")
+
+        linkxaxes!(ax, ax2)
+        Makie.ylims!(ax, 0,10 * (1 + 0.05))
+        Makie.ylims!(ax2, 0, 1.05)
+    
+
+    fig_month_RR
+end
+
+savefigcrop("./plots_paper/raincharacmtplt.pdf", fig_month_RR)
 
 #############################################################################
 ######## get rain proba map        ##########################################

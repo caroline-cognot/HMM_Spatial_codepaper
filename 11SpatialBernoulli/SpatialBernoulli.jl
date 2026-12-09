@@ -575,7 +575,7 @@ Return the (weigthed) MLE for the distribution `d::SpatialBernoulli`.
 - `wp` not technically  necessary, used for using pairwise loglikelihood instead of true loglikelihood. 
 
 """
-function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}; solver=Optimization.LBFGS(), m=100 * length(d), return_sol=false, order=nothing, solkwargs...)
+function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}; solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), m=100 * length(d), return_sol=false, order=nothing, solkwargs...)
     λ_fitted = succprob.([fit_mle(Bernoulli, c) for c in eachrow(Y)])
     function optimfunction(u, p, m=500)
         if isnothing(order)
@@ -595,7 +595,7 @@ function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}; so
     return return_sol ? (SpatialBernoulli(exp(sol.u[1]), d.sill, exp(sol.u[2]), λ_fitted, d.h), sol) : SpatialBernoulli(exp(sol.u[1]), d.sill, exp(sol.u[2]), λ_fitted, d.h)
 end
 
-function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, w::AbstractVector{<:Real}; solver=Optimization.LBFGS(), m=100 * length(d), return_sol=false, order=nothing, solkwargs...)
+function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, w::AbstractVector{<:Real}; solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), m=100 * length(d), return_sol=false, order=nothing, solkwargs...)
     λ_fitted = succprob.([fit_mle(Bernoulli, c, w) for c in eachrow(Y)])
     function optimfunction(u, p, m=500)
         if isnothing(order)
@@ -620,7 +620,7 @@ end
 
 
 function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real};
-    solver=Optimization.LBFGS(), m=100 * 2, return_sol=false, order=nothing, solkwargs...)
+    solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), m=100 * 2, return_sol=false, order=nothing, solkwargs...)
 
     λ_fitted = succprob.([fit_mle(Bernoulli, c) for c in eachrow(Y)])
 
@@ -677,7 +677,7 @@ function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp
 end
 
 
-function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real}, w::AbstractVector{<:Real}; solver=Optimization.LBFGS(), m=1000 * 2, return_sol=false, order=nothing, solkwargs...)
+function Distributions.fit_mle(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real}, w::AbstractVector{<:Real}; solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), m=1000 * 2, return_sol=false, order=nothing, solkwargs...)
 
     λ_fitted = succprob.([fit_mle(Bernoulli, c, w) for c in eachrow(Y)])
 
@@ -736,7 +736,7 @@ end
 include("../utils/fast_bivariate_cdf.jl")
 
 function fit_mle_vfast(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real};
-    solver=Optimization.LBFGS(), return_sol=false, order=nothing, solkwargs...)
+    solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), return_sol=false, order=nothing, solkwargs...)
 
     λ_fitted = succprob.([fit_mle(Bernoulli, c) for c in eachrow(Y)])
 
@@ -800,7 +800,7 @@ function fit_mle_vfast(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::Abstra
 end
 
 
-function fit_mle_vfast(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real}, w::AbstractVector{<:Real}; solver=Optimization.LBFGS(), return_sol=false, order=nothing, solkwargs...)
+function fit_mle_vfast(d::SpatialBernoulli, Y::AbstractArray{<:Real}, wp::AbstractMatrix{<:Real}, w::AbstractVector{<:Real}; solver=OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), return_sol=false, order=nothing, solkwargs...)
 
     λ_fitted = succprob.([fit_mle(Bernoulli, c, w) for c in eachrow(Y)])
 

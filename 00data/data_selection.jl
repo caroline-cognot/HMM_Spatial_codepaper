@@ -1,6 +1,6 @@
 # Copyright (c) 2026 EDF <caroline.cognot@agroparistech.fr
 
-using CSV, JLD, DelimitedFiles # File Read/Load/Save
+using CSV, JLD2, DelimitedFiles # File Read/Load/Save
 using Printf
 using DataFrames # DataFrames
 using DataFramesMeta
@@ -135,3 +135,22 @@ CSV.write("./00data/transformedECAD_Yobs.csv", DataFrame(Yobs, :auto), header=fa
 CSV.write("./00data/transformedECAD_locsdistances.csv", DataFrame(my_distance, :auto), header=false)
 CSV.write("./00data/transformedECAD_stations.csv", station_50Q, header=true)
 
+function decimal_degrees(dms)
+    s = strip(dms)
+    d, m, sec = parse.(Float64, split(s, ':'))
+    return (abs(d) + m / 60 + sec / 3600) * (startswith(s, '-') ? -1 : 1)
+end
+
+station_50Q.LAT_idx2 = decimal_degrees.(station_50Q.LAT)
+
+station_50Q.LON_idx2 = decimal_degrees.(station_50Q.LON)
+
+
+my_locations = hcat(station_50Q.LON_idx2, station_50Q.LAT_idx2)
+my_distance = [haversine(my_locations[i, :], my_locations[j, :]) / 1000 for i in axes(my_locations, 1), j in axes(my_locations, 1)]
+
+nlocs = length(my_locations[:, 1])
+
+CSV.write("./00data/transformedECAD_locs2.csv", DataFrame(my_locations, :auto), header=false)
+CSV.write("./00data/transformedECAD_locsdistances2.csv", DataFrame(my_distance, :auto), header=false)
+CSV.write("./00data/transformedECAD_stations2.csv", station_50Q, header=true)

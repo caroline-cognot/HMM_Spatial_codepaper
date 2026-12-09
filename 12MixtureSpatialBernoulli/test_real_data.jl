@@ -22,11 +22,11 @@ md"""
 Compare real data to simulated data : get the real data.
 """
 
-station_50Q = CSV.read("./00data/transformedECAD_stations.csv",DataFrame)
+station_50Q = CSV.read("./00data/transformedECAD_stations2.csv",DataFrame)
 Yobs=Matrix(CSV.read("./00data/transformedECAD_Yobs.csv",header=false,DataFrame))
-my_distance =Matrix(CSV.read("./00data/transformedECAD_locsdistances.csv",header=false,DataFrame))
+my_distance =Matrix(CSV.read("./00data/transformedECAD_locsdistances2.csv",header=false,DataFrame))
 
-my_locations = hcat(station_50Q.LON_idx, station_50Q.LAT_idx)
+my_locations = hcat(station_50Q.LON_idx2, station_50Q.LAT_idx2)
 
 
 nlocs = length(my_locations[:, 1])
@@ -51,7 +51,7 @@ get the parameters estimated using no mixture.jl
 """
 vec_models = Vector(undef, 12)
 for imonth in 1:12
-    vec_models[imonth] = load("./11SpatialBernoulli/fitted_month_QMC100" * string(imonth) * ".jld2")["d"]
+    vec_models[imonth] = load("./11SpatialBernoulli/v2_fitted_month_QMC100" * string(imonth) * ".jld2")["d"]
 end
 vec_models
 
@@ -129,8 +129,8 @@ for im in 1:12
     plot(dfit["logtots"])
     α
     sol = MixtureModel(dists, α)
-    save("./12MixtureSpatialBernoulli/res_real_data/fitted_month_QMC100" * string(im) * ".jld2", Dict("d" => sol))
-    savefig(plot(dfit["logtots"]), "./12MixtureSpatialBernoulli/res_real_data/fitted_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days_logtots.png")
+    save("./12MixtureSpatialBernoulli/res_real_data/v2fitted_month_QMC100" * string(im) * ".jld2", Dict("d" => sol))
+    savefig(plot(dfit["logtots"]), "./12MixtureSpatialBernoulli/res_real_data/v2fitted_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days_logtots.png")
 
 
     Nb = 100
@@ -152,7 +152,7 @@ for im in 1:12
     l = @layout [a; b c; d]
     p5 = plot(p, p2, p3, p4, layout=l, size=(1000, 1000))
 
-    savefig(p5, "./12MixtureSpatialBernoulli/res_real_data/beforeafter_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days.png")
+    savefig(p5, "./12MixtureSpatialBernoulli/res_real_data/v2beforeafter_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days.png")
 end
 
 for im in 1:12
@@ -215,8 +215,8 @@ for im in 1:12
     plot(dfit["logtots"])
     α
     sol = MixtureModel(dists, α)
-    save("./12MixtureSpatialBernoulli/res_real_data/vfastfitted_month_QMC100" * string(im) * ".jld2", Dict("d" => sol))
-    savefig(plot(dfit["logtots"]), "./12MixtureSpatialBernoulli/res_real_data/vfastfitted_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days_logtots.png")
+    save("./12MixtureSpatialBernoulli/res_real_data/v2_vfastfitted_month_QMC100" * string(im) * ".jld2", Dict("d" => sol))
+    savefig(plot(dfit["logtots"]), "./12MixtureSpatialBernoulli/res_real_data/v2_vfastfitted_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days_logtots.png")
 
 
     Nb = 100
@@ -238,7 +238,7 @@ for im in 1:12
     l = @layout [a; b c; d]
     p5 = plot(p, p2, p3, p4, layout=l, size=(1000, 1000))
 
-    savefig(p5, "./12MixtureSpatialBernoulli/res_real_data/vfastbeforeafter_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days.png")
+    savefig(p5, "./12MixtureSpatialBernoulli/res_real_data/v2_vfastbeforeafter_month" * string(im) * "_" * string(maxiter) * "iterEM_" * string(maxiter_m) * "iterM_" * string(nt) * "days.png")
 end
 
 

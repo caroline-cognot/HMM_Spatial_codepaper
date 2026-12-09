@@ -1,11 +1,12 @@
 # Copyright (c) 2026 EDF <caroline.cognot@agroparistech.fr
 using CSV,DataFrames
 include("../11SpatialBernoulli/SpatialBernoulli.jl")
-station_50Q = CSV.read("./00data/transformedECAD_stations.csv",DataFrame)
+station_50Q = CSV.read("./00data/transformedECAD_stations2.csv",DataFrame)
 Yobs=Matrix(CSV.read("./00data/transformedECAD_Yobs.csv",header=false,DataFrame))
-my_distance =Matrix(CSV.read("./00data/transformedECAD_locsdistances.csv",header=false,DataFrame))
+my_distance =Matrix(CSV.read("./00data/transformedECAD_locsdistances2.csv",header=false,DataFrame))
 
-my_locations = hcat(station_50Q.LON_idx, station_50Q.LAT_idx)
+
+my_locations = hcat(station_50Q.LON_idx2, station_50Q.LAT_idx2)
 nlocs = length(my_locations[:, 1])
 
 select_month = function (m::Int64, dates, Y::AbstractMatrix)
@@ -27,6 +28,7 @@ Ymonths = [select_month(m, every_year, Yobs) for m in 1:12]
 
 ##################################################################################
 using JLD2
+using Optim, OptimizationOptimJL
 using Base.Threads
 Threads.@threads for imonth in 1:12
     y = Ymonths[imonth][:, 1:100] #select 100 first days of mobth 1 for trial
@@ -48,9 +50,10 @@ Threads.@threads for imonth in 1:12
     @time sol_fixednu = fit_mle(init_d, y, wp; order=1/2,maxiters = 10, m=100 * 2, return_sol=false)
 
     # Save to JLD2 file
-    save("./11SpatialBernoulli/fitted_month_QMC100" * string(imonth) * ".jld2", Dict("d" => sol_fixednu))
+    save("./11SpatialBernoulli/v2_fitted_month_QMC100" * string(imonth) * ".jld2", Dict("d" => sol_fixednu))
     
 end
+using LineSearches
 
 Threads.@threads for imonth in 1:12
     y = Ymonths[imonth][:, 1:100] #select 100 first days of mobth 1 for trial
@@ -69,21 +72,21 @@ Threads.@threads for imonth in 1:12
     wp = 1.0 .* (my_distance .< tdist)
     # @time sol = fit_mle(init_d,y,wp; m = 100*2, return_sol = false)
 
-    @time sol_fixednu = fit_mle_vfast(init_d, y, wp; order=1/2,maxiters = 10, return_sol=false)
+    @time sol_fixednu = fit_mle_vfast(init_d, y, wp; solver = OptimizationOptimJL.LBFGS(linesearch=LineSearches.BackTracking()), order=1/2,maxiters = 10, return_sol=false)
 
     # Save to JLD2 file
-    save("./11SpatialBernoulli/vfastfitted_month_QMC100" * string(imonth) * ".jld2", Dict("d" => sol_fixednu))
+    save("./11SpatialBernoulli/v2_vfastfitted_month_QMC100" * string(imonth) * ".jld2", Dict("d" => sol_fixednu))
     
 end
 
 vec_models = Vector{SpatialBernoulli}(undef, 12)
 for imonth in 1:12
-    vec_models[imonth] = load("./11SpatialBernoulli/fitted_month_QMC100" * string(imonth) * ".jld2")["d"]
+    vec_models[imonth] = load("./11SpatialBernoulli/v2_fitted_month_QMC100" * string(imonth) * ".jld2")["d"]
 end
 
 vec_models_vfast = Vector{SpatialBernoulli}(undef, 12)
 for imonth in 1:12
-    vec_models_vfast[imonth] = load("./11SpatialBernoulli/vfastfitted_month_QMC100" * string(imonth) * ".jld2")["d"]
+    vec_models_vfast[imonth] = load("./11SpatialBernoulli/v2_vfastfitted_month_QMC100" * string(imonth) * ".jld2")["d"]
 end
 ntot = length(Yobs[1,:])
 
@@ -122,16 +125,16 @@ Yobs
 
 include("../11SpatialBernoulli/plot_validation.jl")
 p=compare_ROR_density(Yobs,Ys)
-savefig(p, "./11SpatialBernoulli/ROR_500sim.png")
+savefig(p, "./11SpatialBernoulli/v2_ROR_500sim.png")
 
 p=compare_ROR_histogram(Yobs,Ys)
 Plots.plot!(p, title= "Rain Occurrence Ratio for 37 stations, 500 simulations",size=(1000,500))
-savefig(p, "./11SpatialBernoulli/ROR_500sim_histo.png")
+savefig(p, "./11SpatialBernoulli/v2_ROR_500sim_histo.png")
 
 
 p=compare_ROR_histogram(Yobs,Ysvf)
 Plots.plot!(p, title= "Rain Occurrence Ratio for 37 stations, 500 simulations",size=(1000,500))
-savefig(p, "./11SpatialBernoulli/vfastROR_500sim_histo.png")
+savefig(p, "./11SpatialBernoulli/v2_vfastROR_500sim_histo.png")
 
 
 # plot the parameters
@@ -149,10 +152,10 @@ end
 p1,p2=Plot( vec_models)
 p1
 pp=Plots.plot(p,p1,p2,layout= @layout [a;b c])
-savefig(pp, "./11SpatialBernoulli/ROR_500sim_andparams.png")
+savefig(pp, "./11SpatialBernoulli/v2_ROR_500sim_andparams.png")
 
 p1,p2=Plot( vec_models_vfast)
 p1
 pp=Plots.plot(p,p1,p2,layout= @layout [a;b c])
-savefig(pp, "./11SpatialBernoulli/vfastROR_500sim_andparams.png")
+savefig(pp, "./11SpatialBernoulli/v2_vfastROR_500sim_andparams.png")
 
