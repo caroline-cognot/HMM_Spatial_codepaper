@@ -306,7 +306,7 @@ p_range = let
     for k in 1:K
         curve_with_bands!(ax, 1:T, truth_hmm.R[k, :], band_at(R_bands, k, :), my_pal[k])
     end
-    xlims!(ax, 0, 367)
+    Makie.xlims!(ax, 0, 367)
     Legend(fig[1, 2], [band_elements; [LineElement(color=my_pal[k]) for k in 1:K]], [band_labels; [L"k = %$k" for k in 1:K]])
     resize_to_layout!(fig)
     fig
@@ -326,8 +326,8 @@ function p_margins(fit)
         for k in 1:K
             curve_with_bands!(ax, 1:T, truth_margins[par][k, s, :], band_at(margins_bands[fit][par], k, row, :), my_pal[k])
         end
-        xlims!(ax, 0, 367)
-        par == :p && ylims!(ax, 0, 1)
+        Makie.xlims!(ax, 0, 367)
+        par == :p && Makie.ylims!(ax, 0, 1)
     end
     for (row, s) in enumerate(STATIONS_MARGINS)
         Label(fig[row, 0], station_name[s], tellheight=false)
@@ -357,7 +357,7 @@ p_cov = let
         hideydecorations!(axs[row, 2], grid=false, ticks=false)
     end
     hidexdecorations!.(axs[1, :], grid=false, ticks=false)
-    xlims!.(axs, 0, last(DISTANCES_COV))
+    Makie.xlims!.(axs, 0, last(DISTANCES_COV))
     Legend(fig[:, 3], [band_elements; [LineElement(color=colors[i]) for i in eachindex(LAGS_COV)]], [band_labels; [L"u = %$u" for u in LAGS_COV]])
     resize_to_layout!(fig)
     fig
@@ -406,3 +406,92 @@ pretty_table(covariance_table; column_labels=["True", "Given z", "Given ẑ"], r
 pretty_table(covariance_table; backend=:latex, column_labels=["True", LatexCell(L"Given $z$"), LatexCell(L"Given $\hat{z}$")],
     row_labels=[LatexCell(latexstring(PARAMETER_TEX[par])) for par in COVARIANCE_PARAMETERS],
     stubhead_label="Parameter")
+
+# ## Helpers for the bootstrap figures
+
+"""
+    lighter(c, f = 0.45) -> RGBf
+
+`c` mixed with a share `f` of white: the secondary color, pink for red and sky blue for blue.
+"""
+lighter(c, f=0.45) = RGBf(c.r + f * (1 - c.r), c.g + f * (1 - c.g), c.b + f * (1 - c.b))
+
+"""
+    ribbons!(ax, x, b, color)
+
+The range and the 95% band of `b = bands(…)` in `color`.
+"""
+function ribbons!(ax, x, b, color)
+    band!(ax, x, b.min, b.max; color=(color, 0.10))
+    band!(ax, x, b.lower, b.upper; color=(color, 0.25))
+end
+
+"""
+    median_and_truth!(ax, x, truth, b, color; label = nothing, linewidth = 2)
+
+The median of `b = bands(…)` dashed and the `truth` solid, in `color`.
+"""
+function median_and_truth!(ax, x, truth, b, color; label=nothing, linewidth=2)
+    lines!(ax, x, b.median; color, linewidth, linestyle=:dash)
+    lines!(ax, x, truth; color, linewidth, label)
+end
+
+"""
+    curve_with_bands!(ax, x, truth, b, color; label = nothing, linewidth = 2)
+
+Plot the range and the 95% band of `b = bands(…)` in `color`, its median dashed and the `truth` solid.
+"""
+function curve_with_bands!(ax, x, truth, b, color; label=nothing, linewidth=2)
+    ribbons!(ax, x, b, color)
+    median_and_truth!(ax, x, truth, b, color; label, linewidth)
+end
+
+# ## Rain probabilities, previous day dry (h = 0, light color) and wet (h = 1, full color)
+
+p_rain_proba2 = let
+    pal_h = (lighter.(my_pal), my_pal) # h = 0 (dry day before) light, h = 1 (wet day before) full
+    fig = Figure()
+    for (idx, s) in enumerate(STATIONS_PLOT)
+        row, col = fldmod1(idx, 3)
+        ax = Axis(fig[row, col], title=station_name[s], ylabel=(col == 1 ? L"\lambda_{k,s,h}^{(t)}" : ""), limits=(0, 367, 0, 1),
+            yticks=proba_ticks, xticks=(month_days, month_letters), width=240, height=200)
+        col > 1 && hideydecorations!(ax, grid=false, ticks=false)
+        for h in 1:2, k in 1:K # all the ribbons first, so none hides a curve
+            ribbons!(ax, 1:T, band_at(B_bands, k, :, idx, h), pal_h[h][k])
+        end
+        for h in 1:2, k in 1:K
+            median_and_truth!(ax, 1:T, truth_hmm.B[k, :, s, h], band_at(B_bands, k, :, idx, h), pal_h[h][k])
+        end
+        hlines!(ax, 0.5, color=:black, linestyle=:dot)
+    end
+    Legend(fig[:, 4],
+        [band_elements, [LineElement(color=pal_h[1][k]) for k in 1:K], [LineElement(color=pal_h[2][k]) for k in 1:K]],
+        [band_labels, [L"k = %$k" for k in 1:K], [L"k = %$k" for k in 1:K]],
+        ["Refits", L"Dry day before ($h = 0$)", L"Wet day before ($h = 1$)"])
+    resize_to_layout!(fig)
+    fig
+end
+
+savefigcrop(p_rain_proba2, "bootstrap_RainProba", FIGURES)
+
+# ## Spatial scale ρ, with the K = 1 fit
+
+p_range2 = let
+        hmm_K1 = periodic_hmm(JLD2.load(joinpath(RESULTS, "hmm_selection", "K1_degree1.jld2"), "hmm"), distances)
+    fig = Figure()
+    ax = Axis(fig[1, 1], ylabel=L"Spatial scale $\rho_{CY,k}^{(t)}$ (km)", xticks=(month_days, month_letters), width=500, height=380)
+    for k in 1:K
+        ribbons!(ax, 1:T, band_at(R_bands, k, :), my_pal[k])
+    end
+    for k in 1:K
+        median_and_truth!(ax, 1:T, truth_hmm.R[k, :], band_at(R_bands, k, :), my_pal[k])
+    end
+    lines!(ax, 1:T, hmm_K1.R[1, :], color=:black, linestyle=:dashdot, linewidth=3)
+    Makie.xlims!(ax, 0, 367)
+    Legend(fig[1, 2], [band_elements; [LineElement(color=my_pal[k]) for k in 1:K]; LineElement(color=:black, linestyle=:dashdot)],
+        [band_labels; [L"k = %$k" for k in 1:K]; L"K = 1"])
+    resize_to_layout!(fig)
+    fig
+end
+
+savefigcrop(p_range2, "bootstrap_R", FIGURES)
