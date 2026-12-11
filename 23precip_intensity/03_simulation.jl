@@ -303,7 +303,112 @@ Rs = data["Rs"]
 Ys = data["Ys"]
 Zs = data["Zs"]
 
+################# covariance: fitted model, empirical from real data XR, and one simulation #################
+using Random
 
+covmodel = load("./23precip_intensity/res_real_data/GMcov_withmarginalsdeg$(degree_of_P).jld2")["fitted"]
+coordll = [locsdata.LON locsdata.LAT]
+gf = GaussianField(coordll, covmodel)
+
+XR_obs = Matrix(Matrix(CSV.read("23precip_intensity/res_real_data/EGPD_periodic_K_normalized$(K)$(degree_of_P).csv", DataFrame, header=false))') # D × N, NaN on dry days
+Y_obs = Matrix(Yobs') # D × N
+
+# P(dry) for each station and day, given ẑ and the previous day (wet before day 1), as in the simulations
+Pdry_obs = zeros(D, my_N)
+for s in 1:D, n in 1:my_N
+    h = n == 1 ? 1 : Y_obs[s, n-1]
+    Pdry_obs[s, n] = 1 - hmmspa.B[z_hat[n], n2t[n], s, h+1]
+end
+
+# one simulated latent field, conditioned on the observed occurrences, censored like XR (NaN on dry days)
+Random.seed!(1)
+@time Z_sim = simulate_iterative(gf, 1:my_N, 10, Y_obs, Pdry_obs)
+Z_sim_wet = ifelse.(isnan.(XR_obs), NaN, Z_sim)
+
+u_lags = 0:3
+h_vals = 0:10:900
+corr_obs, lags_emp, dist_bins = spatiotemporal_correlation(XR_obs, Mat_h, maximum(u_lags), 900; n_dist_bins=18)
+corr_sim, _, _ = spatiotemporal_correlation(Z_sim, Mat_h, maximum(u_lags), 900; n_dist_bins=18)
+
+begin
+    plt = plot(; xlabel="Distance h (km)", ylabel="Covariance", legend=:topright, lw=2, size=(1000, 600), left_margin=10mm,
+        title="Spatio-temporal fitted covariance")
+    for (i, u) in enumerate(u_lags)
+        li = findfirst(==(u), lags_emp)
+        plot!(plt, h_vals, cov_spatiotemporal.(Ref(covmodel), h_vals, u), label="u = $u", color=i, lw=2)
+        scatter!(plt, dist_bins, corr_obs[li, :], color=i, marker=:circle, ms=5, label="")
+        scatter!(plt, dist_bins, corr_sim[li, :], color=i, marker=:utriangle, ms=5, markerstrokewidth=0, alpha=0.7, label="")
+    end
+    scatter!(plt, [NaN], [NaN], color=:gray, marker=:circle, label="Empirical, real data XR")
+    scatter!(plt, [NaN], [NaN], color=:gray, marker=:utriangle, markerstrokewidth=0, label="Empirical, one simulation")
+
+    annotate!(plt, (600, 0.7, text(L"C(h,u) = \frac{\sigma^2}{\left(\left(\frac{u}{a}\right)^{2\alpha} + 1\right)^{b+\delta}}\mathcal{M}\!\left(\frac{h}{\sqrt{\left(\left(\frac{u}{a}\right)^{2\alpha} + 1\right)^b}}; r; \nu\right)", 12, :black, :relative)))
+    annotate!(plt, (600, 0.55, text("\$ \\sigma = $(round(covmodel.σ², digits = 2)) , b = $(round(covmodel.β, digits = 2))   \$", 12, :black, :relative)))
+    annotate!(plt, (600, 0.5, text("\$ r = $(round(covmodel.c, digits = 2))  , \\nu = $(round(covmodel.ν, digits = 2))     \$", 12, :black, :relative)))
+    annotate!(plt, (600, 0.45, text("\$ a = $(round(covmodel.a, digits = 2))   , \\alpha =  $(round(covmodel.α, digits = 2))  , \\delta  = $(round(covmodel.δ, digits = 2))  \$", 12, :black, :relative)))
+end
+
+savefig(plt, "./23precip_intensity/res_real_data/covariance_fitted2.pdf")
+display(plt)
+
+
+################# covariance: fitted model, empirical from real data XR, and one simulation from the HMM #################
+using Random
+
+covmodel = load("./23precip_intensity/res_real_data/GMcov_withmarginalsdeg$(degree_of_P).jld2")["fitted"]
+coordll = [locsdata.LON locsdata.LAT]
+gf = GaussianField(coordll, covmodel)
+
+XR_obs = Matrix(Matrix(CSV.read("23precip_intensity/res_real_data/EGPD_periodic_K_normalized$(K)$(degree_of_P).csv", DataFrame, header=false))') # D × N, NaN on dry days
+
+"""
+    pdry_matrix(hmm, z, Y, n2t) -> D × N
+
+P(dry) for each station and day, given the state z[n] and the previous day of Y (D × N; wet before day 1).
+"""
+function pdry_matrix(hmm, z, Y, n2t)
+    D, N = size(Y)
+    P = zeros(D, N)
+    for s in 1:D, n in 1:N
+        h = n == 1 ? 1 : Int(Y[s, n-1])
+        P[s, n] = 1 - hmm.B[z[n], n2t[n], s, h+1]
+    end
+    return P
+end
+
+# one simulation: states z and occurrences Y from the HMM, then the latent field conditioned on them
+Random.seed!(1)
+z_sim, Y_sim_t = my_rand(hmmspa, n2t; seq=true) # Y_sim_t is N × D
+Y_sim = Matrix(Y_sim_t') # D × N
+Pdry_sim = pdry_matrix(hmmspa, z_sim, Y_sim, n2t)
+@time Z_sim = simulate_iterative(gf, 1:my_N, 10, Y_sim, Pdry_sim)
+Z_sim_wet = ifelse.(Y_sim .== 1, Z_sim, NaN) # censored like XR: NaN on dry days
+
+u_lags = 0:3
+h_vals = 0:10:900
+corr_obs, lags_emp, dist_bins = spatiotemporal_correlation(XR_obs, Mat_h, maximum(u_lags), 900; n_dist_bins=18)
+corr_sim, _, _ = spatiotemporal_correlation(Z_sim, Mat_h, maximum(u_lags), 900; n_dist_bins=18)
+
+begin
+    plt = plot(; xlabel="Distance h (km)", ylabel="Covariance", legend=:topright, lw=2, size=(1000, 600), left_margin=10mm,
+        title="Spatio-temporal fitted covariance")
+    for (i, u) in enumerate(u_lags)
+        li = findfirst(==(u), lags_emp)
+        plot!(plt, h_vals, cov_spatiotemporal.(Ref(covmodel), h_vals, u), label="u = $u", color=i, lw=2)
+        scatter!(plt, dist_bins, corr_obs[li, :], color=i, marker=:circle, ms=5, label="")
+        scatter!(plt, dist_bins, corr_sim[li, :], color=i, marker=:utriangle, ms=5, markerstrokewidth=0, alpha=0.7, label="")
+    end
+    scatter!(plt, [NaN], [NaN], color=:gray, marker=:circle, label="Empirical, real data XR")
+    scatter!(plt, [NaN], [NaN], color=:gray, marker=:utriangle, markerstrokewidth=0, label="Empirical, one simulation (HMM + field)")
+
+    annotate!(plt, (600, 0.7, text(L"C(h,u) = \frac{\sigma^2}{\left(\left(\frac{u}{a}\right)^{2\alpha} + 1\right)^{b+\delta}}\mathcal{M}\!\left(\frac{h}{\sqrt{\left(\left(\frac{u}{a}\right)^{2\alpha} + 1\right)^b}}; r; \nu\right)", 12, :black, :relative)))
+    annotate!(plt, (600, 0.55, text("\$ \\sigma = $(round(covmodel.σ², digits = 2)) , b = $(round(covmodel.β, digits = 2))   \$", 12, :black, :relative)))
+    annotate!(plt, (600, 0.5, text("\$ r = $(round(covmodel.c, digits = 2))  , \\nu = $(round(covmodel.ν, digits = 2))     \$", 12, :black, :relative)))
+    annotate!(plt, (600, 0.45, text("\$ a = $(round(covmodel.a, digits = 2))   , \\alpha =  $(round(covmodel.α, digits = 2))  , \\delta  = $(round(covmodel.δ, digits = 2))  \$", 12, :black, :relative)))
+end
+
+savefig(plt, "./23precip_intensity/res_real_data/covariance_fitted3.pdf")
+display(plt)
 # ################# plots ##########################
 
 # using SmoothPeriodicStatsModels # Name might change. Small collection of smooth periodic models e.g. AR, HMM

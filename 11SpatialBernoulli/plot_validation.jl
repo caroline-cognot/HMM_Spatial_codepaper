@@ -196,12 +196,12 @@ function compare_ROR_autocorr(yobs, ysim;maxlag=20)
 
 end
 
-using Statistics, HypothesisTests
+# using Statistics, HypothesisTests
 
 
 
-# Function to compute Kolmogorov-Smirnov distance
-function ks_distance(observed::Vector{Float64}, simulated::Vector{Float64})
-    test = ApproximateTwoSampleKSTest(observed, simulated)
-    return test.δ  # KS statistic
-end
+# # Function to compute Kolmogorov-Smirnov distance
+# function ks_distance(observed::Vector{Float64}, simulated::Vector{Float64})
+#     test = ApproximateTwoSampleKSTest(observed, simulated)
+#     return test.δ  # KS statistic
+# end

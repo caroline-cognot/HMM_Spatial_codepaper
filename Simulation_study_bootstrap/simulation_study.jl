@@ -2,7 +2,7 @@
 # Simulation study proposée :
 
 # - Récupérer les paramètres "réels" de pluie : HMM, puis precip;  ce sont des params trigos ! donc on verra si ça a un sens ou pas 
-# - générer des données complètes : Z,Y,R à partir de celui-là pour <51 ans, peut-être seulement l'équivalent de 10 ans (pour que ce soit manageable).
+# - générer des données complètes : Z,Y,R à partir de celui-là pour 51 ans.
 # - Sur chacune de ces séries : 
 # 	- Estimer les params du HMM; 
 # 	- Inférer Zhat 
