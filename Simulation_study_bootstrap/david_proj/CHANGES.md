@@ -24,7 +24,8 @@ The changes fall in four groups:
 1. speed-ups that leave the results unchanged;
 2. fixes of errors;
 3. changes to the estimation, which change the estimates;
-4. the simulation of the latent field, which is still open (section 6).
+4. the latent field of the amounts: its simulation and its fit rest on two approximations, whose
+   limits section 6 sets out. Section 8 suggests how to correct them.
 
 ---
 
@@ -313,7 +314,7 @@ with the same code.
 | $u = 1$ day | 0.172 / 0.172 | 0.152 / 0.151 | 0.136 / 0.135 | 0.088 / 0.088 |
 | $u = 2$ days | 0.033 / 0.036 | 0.031 / 0.033 | 0.028 / 0.031 | 0.021 / 0.023 |
 
-As in section 6.5, $a, \beta, \delta$ are weakly identified one by one while $C_\theta(h, u)$ is
+As in section 8.3, $a, \beta, \delta$ are weakly identified one by one while $C_\theta(h, u)$ is
 well identified. Each $\theta$ wins on its own latent field, by 197 and by 100 in pairwise loglikelihood.
 
 **Simulations of 1973–2023**, three per fit (seeds 1–3), started as in `simulation_study.jl`, with
@@ -348,6 +349,45 @@ Seed 1, forward latent field, about 51 min, drawn from the earlier fit with shru
 - **Covariance.** Biased in time, even given the true $z$: $\beta \to 0$ and $\delta \to 10$, its
   upper bound. Section 6.
 
+### 4.3 The bootstrap
+
+On 2026-12-07 the bootstrap had 505 replicates with the forward latent field (`results/bootstrap/`)
+and 45 with Gibbs sweeps, 3 per simulation (`results/bootstrap_gibbs/`, seeds 1–45). The two draws
+of a seed share their states $z$ and occurrences $Y$ and differ only by the field.
+`plots/bootstrap_analysis.jl` compares the forward replicates with the truth, and
+`plots/comparison_forward_gibbs.jl` compares the two simulators. The states of each refit are
+matched to the true ones by the permutation that maximizes the days where $\hat z = z$.
+
+- **HMM: recovered.**
+  - The refits' curves $Q^{(t)}$, $\lambda$ and $\rho^{(t)}$ have their medians on the truth, which
+    lies within their 95% bands.
+  - $\hat z$ agrees with $z$ on 85.8% of days (71.9–86.4% for 95% of the replicates). In 12
+    replicates the refit swaps states 2 and 3.
+  - 77 of the 505 EM runs peak at their last iteration, 20.
+- **Margins: recovered, except the tail.**
+  - Given $z$, the median absolute errors of the curves over all the stations are 0.02 for $p$,
+    0.47 mm for $\sigma$ and 0.14 for $\kappa$. They are the same with both simulators.
+  - $\xi$ is barely identified: its 95% bands cover most of $[0, 1]$.
+  - A few fits degenerate in the driest state ($k = 4$) at Poitiers, Tours and Bourges. There
+    $\xi \to 0$ and $\sigma$ exceeds 100 mm on some days, up to $10^{11}$ mm, against at most 11 mm in
+    the truth. This affects 2 to 4 of the $45 \times 37 \times 4$ fitted margins per column below.
+- **Latent field: recovered within a day, not across days.** Median and 2.5–97.5% quantiles over
+  the 45 seeds of both simulators:
+
+  | | True | Forward, given $z$ | Gibbs, given $z$ | Forward, given $\hat z$ | Gibbs, given $\hat z$ |
+  |---|---|---|---|---|---|
+  | $c$ (km) | 301 | 294 [279, 305] | 290 [276, 298] | 276 [268, 288] | 273 [261, 284] |
+  | $\nu$ | 0.463 | 0.468 [0.453, 0.483] | 0.469 [0.459, 0.488] | 0.479 [0.464, 0.495] | 0.482 [0.468, 0.499] |
+  | $C(0\ \text{km}, 1\ \text{day})$ | 0.172 | 0.044 [0.033, 0.052] | 0.086 [0.072, 0.096] | 0.038 [0.027, 0.054] | 0.075 [0.062, 0.087] |
+
+  - **Within a day,** $C(h, 0)$ is recovered given $z$. Given $\hat z$, the range $c$ comes out 8% short.
+  - **Across days,** the forward bootstrap fits a quarter of the true one-day correlation and the
+    Gibbs one half. Gibbs fits a higher value than forward in all 45 pairs. Sections 6.2 to 6.4
+    explain the two shortfalls.
+  - **The parameters one by one** are far from the truth and often on a bound. Over the 505 forward
+    replicates given $z$, the medians are $\beta = 7\times10^{-4}$ (true 0.87) and $\delta = 7.3$ (true 0.75).
+    $\alpha$ is within 1% of its bound 1 in 118 replicates, and $\delta$ within 1% of its bound 10 in 70.
+
 ---
 
 ## 5. Settings
@@ -363,17 +403,35 @@ In `fit_real_data.jl`:
 
 ---
 
-## 6. The simulation of the latent field
+## 6. The latent field: limits of the current method
+
+The bootstrap (section 4.3) recovers the HMM, its simulation and its Viterbi path. It also
+recovers the margins, except their tail. The latent field is recovered within a day but not across
+days. Both its simulation and its fit condition the field on only part of the occurrences:
+
+| | Conditions the field on | Drops | Cost in $C(0\ \text{km}, 1\ \text{day})$, true 0.172 |
+|---|---|---|---|
+| Forward simulator (6.2) | the day's occurrences $Y_n$ and the field of the $L$ previous days | $G_n$: the coming days' occurrences | 0.044 instead of 0.086 with Gibbs sweeps (6.3) |
+| Pairwise likelihood (6.4) | the pair's two occurrences $y_a, y_b$ | $G_{ab}$: all the other occurrences | 0.086 with Gibbs fields |
+
+Both treat the occurrences they drop as if the field itself had drawn them. Section 8 suggests corrections.
 
 ### 6.1 The model
 
 - **Latent field.** $X_n \in \mathbb R^D$ is the field on day $n$: centred, stationary, Gaussian, unit
-  variance, with $\operatorname{Cov}(X_n, X_{n+u}) = C_\theta(u)$ the Gneiting–Matérn correlation
+  variance, with $\operatorname{Cov}(X_{s,n}, X_{s',n+u}) = C_\theta(h_{ss'}, u)$, where $h_{ss'}$ is the
+  distance between the sites and $C_\theta$ the Gneiting–Matérn correlation
   $$C_\theta(h, u) = \psi(u)^{-(\delta + \beta)}\, \mathcal M_\nu\!\Big(\frac{h}{c\, \psi(u)^{\beta/2}}\Big), \qquad \psi(u) = 1 + (u/a)^{2\alpha},$$
   where $\mathcal M_\nu$ is the Matérn correlation of smoothness $\nu$.
 - **Occurrences.** $Y$ comes from the HMM. Site $s$ is wet on day $n$ when $X_{s,n} \ge c_{s,n}$,
-  with $c_{s,n} = \Phi^{-1}(p^{\rm dry}_{s,n})$. So $Y_n$ fixes the region where $X_n$ lies,
-  $$A_n = \big\{x \in \mathbb R^D :\ x_s \ge c_{s,n} \text{ where wet},\ x_s < c_{s,n} \text{ where dry}\big\}.$$
+  with $c_{s,n} = \Phi^{-1}(p^{\rm dry}_{s,n})$. So $Y_n$ tells, at each site, on which side of its
+  threshold the field lies. $A_n(Y_n)$ is the set of the fields of day $n$ that agree with $Y_n$:
+  $$A_n(Y_n) = \big\{x \in \mathbb R^D :\ x_s \ge c_{s,n} \text{ where } Y_{s,n} = 1,\ x_s < c_{s,n} \text{ where } Y_{s,n} = 0\big\} = \prod_s A_{s,n}(Y_{s,n}),$$
+  with $A_{s,n}(1) = [c_{s,n}, \infty)$ at a wet site and $A_{s,n}(0) = (-\infty, c_{s,n})$ at a dry one.
+  With two sites, the first wet and the second dry, $A_n(1, 0)$ is the quarter plane $\{x_1 \ge c_1,\ x_2 < c_2\}$.
+  For a site-day $a = (s, n)$ with occurrence $y_a = Y_{s,n}$, $A_a(y_a)$ is its half-line; for the
+  whole sequence, $A(Y) = A_1(Y_1) \times \dots \times A_N(Y_N)$. The thresholds also depend on the
+  states, which are given throughout (see below).
 - **Amounts.** The amount at a wet site is the quantile of its margin at level
   $\big(\Phi(X_{s,n}) - p^{\rm dry}_{s,n}\big) / \big(1 - p^{\rm dry}_{s,n}\big)$.
 
@@ -392,12 +450,28 @@ $$\ell(R_{1:N}) = P(Y_{1:N})\; \ell(R^+_{1:N} \mid Y_{1:N}).$$
 - **Simulating $R^+$ given $Y$** is drawing $X$ from $\pi_\theta(\cdot \mid Y)$, dry values included,
   and transforming its wet values.
 
-With $L$ days of memory, the Gaussian factors into one-day conditionals,
-$\varphi(x_{1:N}) \approx \prod_n \varphi_D(x_n;\, \mu_n, S)$, where
-$$\mu_n = W\,[x_{n-1}; \dots; x_{n-L}], \qquad S = C_\theta(0) - W\, C_{\rm cross}^\top.$$
-So
-$$\pi_\theta(x_{1:N} \mid Y) \;\propto\; \prod_n \varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}.$$
-This is the law the pairwise likelihood assumes, on the real data and in the bootstrap.
+**The day given its $L$ previous days.** Write $C_\theta(u) = \big[C_\theta(h_{ss'}, u)\big]_{s,s'}$ for the
+$D \times D$ covariance at lag $u$, and $\bar x_n = [x_{n-1}; \dots; x_{n-L}] \in \mathbb R^{LD}$ for the
+$L$ previous days, most recent first. By stationarity, $(X_n, \bar X_n)$ is a centred Gaussian vector
+with covariance
+$$\begin{pmatrix} C_\theta(0) & C_{\rm cross} \\ C_{\rm cross}^\top & C_{\rm past} \end{pmatrix}, \qquad C_{\rm cross} = \operatorname{Cov}(X_n, \bar X_n) = \big[C_\theta(1)\ \cdots\ C_\theta(L)\big], \qquad C_{\rm past} = \operatorname{Cov}(\bar X_n) = \big[C_\theta(|i - j|)\big]_{i,j=1}^{L}.$$
+$C_{\rm cross}$ is $D \times LD$, and $C_{\rm past}$ is $LD \times LD$ and block Toeplitz. Conditioning a
+Gaussian vector on part of it gives
+$$X_n \mid \bar X_n = \bar x_n \;\sim\; \mathcal N(\mu_n, S), \qquad \mu_n = W \bar x_n, \qquad W = C_{\rm cross}\, C_{\rm past}^{-1}, \qquad S = C_\theta(0) - W\, C_{\rm cross}^\top.$$
+- **$W$** ($D \times LD$) regresses the day on its $L$ previous days. **$S$** is the covariance of what
+  the regression leaves, the part of the day's field that the past does not predict.
+- **The same for every day.** $W$ and $S$ do not depend on $n$. The first $L$ days use their $n - 1$
+  previous days: day 1 has $\mu_1 = 0$ and $S = C_\theta(0)$.
+- **In the code,** `regressions` in `simulate_latent_field`: `W = cross / past`, `S = C[1] - W * cross'`.
+
+**The memory cut.** The Gaussian density factors exactly day by day,
+$\varphi(x_{1:N}) = \prod_n \varphi(x_n \mid x_{1:n-1})$, where $\varphi$ denotes the field's Gaussian
+densities, marginal or conditional. Keeping $L$ days of memory,
+$\varphi(x_n \mid x_{1:n-1}) \approx \varphi(x_n \mid \bar x_n) = \varphi_D(x_n;\, \mu_n, S)$. This drops what
+the days before $n - L$ tell about $x_n$ beyond the $L$ days in between. So
+$$\varphi(x_{1:N}) \approx \prod_n \varphi_D(x_n;\, \mu_n, S), \qquad \pi_\theta(x_{1:N} \mid Y) \;\propto\; \prod_n \varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}.$$
+This is the model's law of the field, on the real data and in the bootstrap. The forward
+simulator (6.2) and the pairwise likelihood (6.4) approximate it.
 
 ### 6.2 What the forward simulator draws
 
@@ -408,11 +482,28 @@ $$\pi_\theta(x_{1:N} \mid Y_{1:N}) = \pi_\theta(x_1 \mid Y_{1:N}) \prod_{n=2}^{N
 A simulator draws each day from its factor. Cutting the memory at $L$ days,
 $\pi_\theta(x_n \mid x_{n-L:n-1}, Y_{1:N})$, is an approximation that improves as $L$ grows.
 
-**Each factor looks ahead.** It conditions on all the occurrences, those of the coming days included:
-$$\pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}) \;\propto\; \varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}\; G_n(x_{1:n}),$$
-$$G_n(x_{1:n}) = \Pr_\theta\big(X_{n+1} \in A_{n+1}, \dots, X_N \in A_N \mid x_{1:n}\big).$$
-$G_n$ is the probability that the field follows the coming days' wet and dry pattern. A site that
-is dry tomorrow pulls today's value there down toward its threshold.
+**Each factor looks ahead.** It conditions on all the occurrences, those of the coming days included.
+To see it, fix the past $x_{1:n-1}$. As a function of $x_n$, the conditional density is proportional
+to the joint density of the days up to $n$:
+$$\pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}) = \frac{\pi_\theta(x_{1:n} \mid Y_{1:N})}{\pi_\theta(x_{1:n-1} \mid Y_{1:N})} \;\propto\; \pi_\theta(x_{1:n} \mid Y_{1:N}).$$
+That joint density integrates the coming days out of $\pi_\theta$. Split the Gaussian density into past
+and future, $\varphi(x_{1:N}) = \varphi(x_{1:n})\, \varphi(x_{n+1:N} \mid x_{1:n})$, which is exact:
+$$\pi_\theta(x_{1:n} \mid Y_{1:N}) \;\propto\; \varphi(x_{1:n}) \prod_{m \le n} \mathbf 1\{x_m \in A_m\}\; \underbrace{\int \varphi(x_{n+1:N} \mid x_{1:n}) \prod_{m > n} \mathbf 1\{x_m \in A_m\}\, dx_{n+1:N}}_{G_n(x_{1:n})}.$$
+The integral is
+$$G_n(x_{1:n}) = \Pr_\theta\big(X_{n+1} \in A_{n+1}, \dots, X_N \in A_N \mid x_{1:n}\big), \qquad G_N = 1,$$
+the probability, under the Gaussian field, that the coming days follow their wet and dry pattern
+given the field up to day $n$. Finally, with the memory cut of 6.1,
+$\varphi(x_{1:n}) = \varphi(x_{1:n-1})\, \varphi_D(x_n;\, \mu_n, S)$. The factors of $x_{1:n-1}$ alone,
+the past days' indicators included, are constants. So
+$$\pi_\theta(x_n \mid x_{1:n-1}, Y_{1:N}) = \frac{\varphi_D(x_n;\, \mu_n, S)\; \mathbf 1\{x_n \in A_n\}\; G_n(x_{1:n})}{G_{n-1}(x_{1:n-1})}.$$
+- **Where the occurrences enter.** $Y_n$ through $\mathbf 1\{x_n \in A_n\}$, and the coming days'
+  $Y_{n+1:N}$ through $G_n$. The past occurrences $Y_{1:n-1}$ enter through the past values, in $\mu_n$.
+- **The normalization is $G_{n-1}$.** Integrating the numerator over $x_n$ gives
+  $\Pr_\theta(X_n \in A_n, \dots, X_N \in A_N \mid x_{1:n-1}) = G_{n-1}(x_{1:n-1})$.
+- **Check.** The product of the factors telescopes, $\prod_n G_n / G_{n-1} = G_N / G_0 = 1 / P_\theta(A(Y))$,
+  since $G_0 = \Pr_\theta(X \in A(Y))$. It gives back $\pi_\theta = \varphi\, \mathbf 1\{x \in A(Y)\} / P_\theta(A(Y))$.
+- **The pull.** $G_n$ depends on $x_n$ because the coming days' means do. If a site is dry tomorrow,
+  $G_n$ is larger where today's value there is low, which pulls that value down toward its threshold.
 
 **The forward simulator sets $G_n = 1$.** `simulate_latent_field` (Caroline's `simulate_iterative`)
 draws $X_n \sim \mathcal N(\mu_n, S)$ truncated to $A_n$, its bounds coming from $Y_n$ alone. That is
@@ -422,7 +513,7 @@ conditions on $Y_{1:N}$.
   $x_n$, that is when the coming days' occurrences say nothing about today's field.
 - **Not improved by $L$.** $L$ cuts the past, while $G_n$ is about the future.
 
-Each day is then normalized by its own probability
+With $G_n$ set to 1, the normalization $G_{n-1}$ becomes the day's own probability
 $$P_n(x_{n-L:n-1}) = \Pr\big(\mathcal N(\mu_n, S) \in A_n\big),$$
 which gives the forward draw the law
 $$q_\theta(x_{1:N} \mid Y) = \prod_n \frac{\varphi_D(x_n;\, \mu_n, S)\, \mathbf 1\{x_n \in A_n\}}{P_n(x_{n-L:n-1})} \qquad\Longrightarrow\qquad q_\theta \;\propto\; \frac{\pi_\theta}{\prod_n P_n}.$$
@@ -495,49 +586,164 @@ where "nb" stands for the $2L$ neighbouring days.
   The thresholded-Gaussian rows have an exact draw of $\pi_\theta$ as reference: there the
   sampler matches it after one sweep. On the HMM occurrences, one sweep also suffices, and it
   recovers about half of the missing lag-one correlation.
+- **Bootstrap,** 45 seeds with 3 sweeps (section 4.3). Given $z$, the fitted one-day-lag
+  correlation is 0.086 with Gibbs against 0.044 forward, a third of the way to 0.172. The rest of
+  the gap is the estimator's (6.4).
 
-### 6.4 What remains: the estimator
+### 6.4 What the pairwise likelihood drops
 
-The pairwise likelihood conditions each pair only on its own two occurrences:
-$$\ell_{\rm pair}(\theta) = \sum_{(a,b)} \log f_\theta(x_a, x_b \mid y_a, y_b),$$
-with $f_\theta$ the bivariate normal of correlation $\rho_\theta(h, u)$ restricted to the pair's
-regions, the dry coordinates integrated out. Its score has mean zero only if $f_\theta$ is the law
-of $(X_a, X_b)$ given $(y_a, y_b)$. Under the generator, that law averages over the other occurrences:
-$$\mathcal L(X_a, X_b \mid y_a, y_b) = \sum_{y_{-ab}} \pi_{\theta,ab}(x_a, x_b \mid y)\; P_{\rm HMM}(y_{-ab} \mid y_a, y_b).$$
+**The exact likelihood.** Given the occurrences, the field's loglikelihood is, up to the Jacobian $J$,
+$$\ell(\theta) = \log \int_{\{x^d < c\}} \varphi_\theta(x^w, x^d)\, dx^d \;-\; \log P_\theta\big(A(Y)\big),$$
+where $P_\theta(A(Y)) = \Pr_\theta\big(X \in A(Y)\big)$ is the probability that the field follows the
+whole wet and dry pattern. That is an orthant probability in $DN$ dimensions. Neither term can be
+computed, hence a pairwise likelihood.
 
-**When the occurrences are a thresholded Gaussian field,** $P(y) = P_\theta\big(X \in A(y)\big)$,
-the normalization of $\pi_\theta$ cancels:
+**The exact law of a pair.** Take a pair of site-days $a = (s, n)$ and $b = (s', n')$. Integrating
+$\pi_\theta(\cdot \mid Y)$ over all the other site-days gives
+$$\pi_{\theta,ab}(x_a, x_b \mid Y) = f_\theta(x_a, x_b \mid y_a, y_b)\, \frac{G_{ab}(x_a, x_b)}{E_{f_\theta}[G_{ab}]}, \qquad G_{ab}(x_a, x_b) = \Pr_\theta\big(X_{-ab} \in A_{-ab} \mid x_a, x_b\big),$$
+with
+$$f_\theta(x_a, x_b \mid y_a, y_b) = \frac{\varphi_2(x_a, x_b;\, \rho_\theta)\, \mathbf 1\{(x_a, x_b) \in A_a \times A_b\}}{P_\theta(A_a \times A_b)}, \qquad \rho_\theta = C_\theta(h_{ab}, u_{ab}),$$
+the bivariate normal restricted to the pair's own two regions. $X_{-ab}$ and $A_{-ab}$ are the field
+and the regions of all the other site-days, so $G_{ab}$ is the probability that every other site-day
+follows its occurrence, given the pair's two values. It plays for the pair the role
+$G_n$ plays for a simulated day (6.2).
+
+**What the code computes.** `pairwise_loglikelihood` sums $\log f_\theta$ over the pairs, with the
+pair's dry values integrated over their regions. It thus replaces $G_{ab}$ by a constant: each pair
+is conditioned on its own two occurrences only. This is more than a wrong normalization, because
+$G_{ab}$ depends on the pair's values. A site that is dry the next day, for instance, pulls the
+pair's value down toward its threshold.
+
+**Where it shows: the score.** Write $\psi_{ab} = \nabla_\theta \log \varphi_2(X_a, X_b;\, \rho_\theta)$
+for the Gaussian score of a pair. The regions do not depend on $\theta$, so
+$$\nabla \ell_{\rm pair} = \sum_{(a,b)} \Big( E_{f_\theta}\big[\psi_{ab} \mid x^w_{ab}\big] - E_{f_\theta}\big[\psi_{ab}\big] \Big).$$
+The first term averages the pair's dry values given its wet ones. The second is the gradient of
+the normalization $\log P_\theta(A_a \times A_b)$. By Fisher's identity, the exact score has the
+same form, with the whole field's density and the field given all the occurrences:
+$$\nabla \ell = E_{\pi_\theta}\big[\nabla_\theta \log \varphi_\theta(X) \mid x^w, Y\big] - E_{\pi_\theta}\big[\nabla_\theta \log \varphi_\theta(X) \mid Y\big].$$
+The approximation is to take the expectations under $f_\theta$, the pair given its two occurrences,
+instead of $\pi_\theta(\cdot \mid Y)$, the field given all of them:
+- **wet–wet pairs:** the first term is $\psi_{ab}$ itself, so only the normalization's term is wrong;
+- **pairs with a dry site:** the dry value is also averaged given the pair's wet value alone,
+  instead of all the wet values and occurrences;
+- **dry–dry pairs:** both terms are equal, so these pairs add nothing, although the neighbouring
+  wet values constrain them under $\pi_\theta$.
+
+**When the pairwise likelihood is exact.** If the field itself drew the occurrences,
+$P(y) = P_\theta\big(X \in A(y)\big)$, then averaging over the other occurrences removes $G_{ab}$:
 $$\frac{\varphi(x)\, \mathbf 1\{x \in A(y)\}}{P_\theta(A(y))} \cdot \frac{P_\theta(A(y))}{P_\theta(A_{ab})} \;\xrightarrow{\ \text{sum over } y_{-ab},\ \text{integrate } x_{-ab}\ }\; \frac{\varphi_2(x_a, x_b)\, \mathbf 1\{(x_a, x_b) \in A_{ab}\}}{P_\theta(A_{ab})} = f_\theta.$$
+$f_\theta$ is then the pair's law given its two occurrences, and the pairwise score has mean zero.
+With the HMM's occurrences, $P_{\rm HMM}(y) \ne P_\theta(A(y))$, nothing cancels, and $\hat\theta$ is
+biased even when $X \sim \pi_\theta$ exactly. In section 6.3, the thresholded-Gaussian rows and the
+HMM rows differ only in the occurrences.
 
-**With the HMM's occurrences,** $P_{\rm HMM}(y) \ne P_\theta(A(y))$, nothing cancels, and
-$\hat\theta$ is biased even when $X \sim \pi_\theta$ exactly. In section 6.3, the thresholded-Gaussian
-rows and the HMM rows differ only in the occurrences.
+**Why it holds within a day but not across days.** Given its state $z_n$ and the previous day, the
+HMM draws a day's occurrences as a thresholded Gaussian vector (`SpatialBernoulli`):
+- site $s$ is wet when a Gaussian value exceeds $\Phi^{-1}(p^{\rm dry}_{s,n})$, which is the
+  field's own threshold;
+- those values have correlation $\exp(-h/\rho^{(t)}_k)$, close to $C_\theta(h, 0)$: at 100 km,
+  0.59–0.75 for $\rho$ between 190 and 350 km, against 0.69 for $C_\theta(100, 0)$.
 
-The same holds for the real-data fit: $\hat\theta$ is the pairwise pseudo-true value. Under this
-model the estimator understates the temporal correlation. So the real one-day-lag correlation is
-probably above the fitted 0.169.
+So within a day, the HMM's occurrences are nearly those the field would draw, the case where
+$G_{ab}$ averages out. Across days, the HMM links the occurrences through its states and each site's
+previous day, not through $C_\theta(h, u \ge 1)$. The field would draw other patterns from day to day.
+The bootstrap shows this split (section 4.3): $C(h, 0)$ is recovered, while $C(0, 1)$ is halved even
+with Gibbs fields.
 
-### 6.5 Options
+**On the real data.** The same holds there: $\hat\theta$ is the pairwise pseudo-true value. Under
+this model the estimator understates the temporal correlation, so the real one-day-lag
+correlation is probably above the fitted 0.169.
 
-**(a) Simulate from $\pi_\theta$, keep the fit.** This is what the code does now.
-- The generator becomes the model as written, the Gaussian field given the occurrences.
-- The remaining bias is the estimator's under that model; the bootstrap is there to measure it.
-  Report it, or correct for it:
-  $$\hat\theta_{\rm bc} = 2\hat\theta - \overline{\hat\theta^{*}},$$
-  with $\overline{\hat\theta^{*}}$ the mean of the bootstrap estimates. That correction is shaky
-  when estimates sit on a bound, as $\beta$ and $\delta$ do.
-- **Compare correlation functions, not parameters.** On an exact Gaussian field the fit put
-  $\beta$ on its bound of 1 and still recovered the correlations (0.172 against 0.169). So
-  $a, \beta, \delta$ are weakly identified one by one, while $C_\theta(h, u)$ is well identified.
-  The bootstrap summaries should compare $C_{\hat\theta}(h, u)$ with $C_\theta(h, u)$ at a few $(h, u)$.
+---
 
-**(b) Keep the forward simulator as the definition, and fit to it.** Then $\theta$ indexes
-$q_\theta$, not a Gaussian field. Write $x_n = (x^w_n, x^d_n)$ for the wet coordinates, observed
-through the amounts, and the dry ones. The likelihood
+## 7. Open points
+
+1. `results/real_data_fit.jld2` is now the fit with the changes of section 3 (section 4.1). The
+   replicate of section 4.2 was drawn from the earlier fit.
+2. Choose how to simulate and fit the latent field (section 8).
+3. `MAXITER_SPATIAL` is now 20, down from 50: at about 27 s per iteration, that saves about 13 min
+   per replicate. The EM of replicate 1 peaked by iteration 15, but 77 of the 505 bootstrap EM
+   runs peak at iteration 20, the last (section 4.3).
+4. The EGPD tail is too heavy (sections 3.2 and 4.1), and a few bootstrap margins degenerate in
+   the driest state (section 4.3).
+5. `fit_real_data.jl` runs the real-data fit when included and the truth file is missing. On a
+   cluster array, every task would then start it and write the same file. Guarding the block
+   with `abspath(PROGRAM_FILE) == @__FILE__` avoids that.
+6. The scripts need SmoothPeriodicStatsModels 4.2, for `fit_θ!(…; verbose = false)`. The range
+   M-step rewrite (section 1) waits for an SPSM release.
+
+---
+
+## 8. Suggestions
+
+Sections 8.1 to 8.4 concern the latent field (section 6) and 8.5 the margins. 8.1 and 8.2 together
+make the simulation and the fit follow the same model, $\pi_\theta(\cdot \mid Y)$. 8.4 instead keeps
+the paper's forward simulator as the model.
+
+### 8.1 Simulate with Gibbs sweeps
+
+`simulate_latent_field_gibbs` draws the model as written, $\pi_\theta(\cdot \mid Y)$. One sweep is enough
+on thresholded-Gaussian occurrences (6.3). A sweep costs about one forward pass, 15–20 s, which is
+small next to the 50 min of a replicate. The bootstrap then measures the estimator alone: with
+Gibbs fields it fits 0.086 for $C(0\ \text{km}, 1\ \text{day})$, against 0.044 with forward fields
+(4.3). The paper's simulations draw forward (6.2): keeping that makes $q_\theta$, the forward law,
+the paper's model, and then 8.4 applies.
+
+### 8.2 Fit: take the pairs' expectations under the field given all the occurrences
+
+Keep the pairs, but take both expectations of their score under $\pi_\theta(\cdot \mid Y)$, as the exact
+score does (6.4):
+$$g(\theta) = \sum_{(a,b)} \Big( E_\theta\big[\psi_{ab} \mid x^w, Y\big] - E_\theta\big[\psi_{ab} \mid Y\big] \Big) = 0.$$
+- **Unbiased whatever the law of the occurrences.** Given $Y$, the first term averages to the second
+  at the true $\theta$, so $E[g(\theta_0) \mid Y] = 0$, with the HMM's occurrences as with any others.
+  $g$ is the exact score of Fisher's identity, with the field's Gaussian log-density replaced by
+  the sum of its pairs'.
+- **What changes from the pairwise likelihood.** For wet–wet pairs, only the subtracted term, the
+  normalization's, now under $\pi_\theta(\cdot \mid Y)$ instead of the pair's own truncated normal. For
+  pairs with a dry site, the dry values are averaged given all the wet values and occurrences. Dry–dry
+  pairs now count.
+- **Second moments only.** $\psi_{ab}$ is affine in $x_a x_b$ and $x_a^2 + x_b^2$:
+  $$\psi_{ab} = \nabla_\theta \rho \left[\frac{\rho}{1 - \rho^2} + \frac{(1 + \rho^2)\, x_a x_b - \rho\,(x_a^2 + x_b^2)}{(1 - \rho^2)^2}\right], \qquad \rho = C_\theta(h_{ab}, u_{ab}).$$
+  So $g$ matches, pair by pair, the field's second moments given the data with those the model
+  gives from the occurrences alone. The density of the whole field is never needed.
+- **Two Gibbs chains give the expectations.** The sampler of 6.3 draws $\pi_\theta(x \mid Y)$. The same
+  sweeps with the wet values held at their data values draw $\pi_\theta(x^d \mid x^w, Y)$.
+- **Solving by stochastic approximation** (Robbins–Monro, or SAEM). Start from the pairwise estimate.
+  At iteration $k$, run one sweep of each chain at $\theta_k$, each started from its previous state,
+  then set $\theta_{k+1} = \theta_k + \gamma_k\, \hat I^{-1} g(\theta_k)$. Here $\gamma_k$ are decreasing
+  steps and $\hat I$ is, for instance, the information of the pairwise likelihood. An iteration costs
+  about two forward passes. A few hundred iterations, which is a guess, would take hours per fit:
+  affordable on the real data, heavy for every replicate.
+- **Checks.** On thresholded-Gaussian occurrences, where the pairwise likelihood is exact, $g$ should
+  give its estimate (0.172, 6.3). On the HMM's occurrences with Gibbs fields, it should recover
+  $C(0\ \text{km}, 1\ \text{day}) = 0.172$, where the pairwise fit gives 0.086.
+
+### 8.3 Cheaper, partial corrections
+
+- **Condition each pair on a window of occurrences,** such as its two sites on the days around it.
+  The pair's term becomes a ratio of orthant probabilities in a few dimensions, computed by
+  quasi-Monte-Carlo as for `SpatialBernoulli`. $G_{ab}$ is then approximated within the window
+  instead of by a constant. This should shrink the temporal bias by an unknown amount, at a
+  higher cost per pair.
+- **Correct by simulation (indirect inference).** Only the temporal part is biased (4.3). So search
+  $a, \alpha, \beta, \delta$, or a single temporal scale, for the $\theta$ whose Gibbs simulations, refitted
+  by the pairwise likelihood, give on average the real-data estimate. Compare correlation
+  functions $C_\theta(h, u)$, not parameters: $a, \beta, \delta$ are weakly identified one by one. On
+  an exact Gaussian field, the fit put $\beta$ on its bound of 1 and still recovered the correlations,
+  0.172 against 0.169. The one-step correction $\hat\theta_{\rm bc} = 2\hat\theta - \overline{\hat\theta^{*}}$,
+  with $\overline{\hat\theta^{*}}$ the mean of the bootstrap estimates, is shaky: the estimates sit on
+  bounds, and the bias is not additive, since the Gibbs bootstrap halves $C(0, 1)$.
+- **At least, report the bias** from the bootstrap: the real one-day-lag correlation is probably
+  above the fitted 0.169 (6.4).
+
+### 8.4 Keep the forward simulator as the model
+
+Then $\theta$ indexes $q_\theta$, not a Gaussian field. Write $x_n = (x^w_n, x^d_n)$ for the wet
+coordinates, observed through the amounts, and the dry ones. The likelihood
 $$L(\theta) = \int_{\{x^d < c\}} q_\theta(x^w, x^d \mid Y)\, dx^d$$
 has about $0.56 \times 37 \times 18\,627 \approx 3.9\times10^5$ dimensions and does not factorize,
-because the dry values of day $n$ enter $P_{n+1}, \dots, P_{n+L}$. The pairwise likelihood works
-for $\pi_\theta$ because Gaussian marginals stay Gaussian; the factors $1/P_n$ break that for
+because the dry values of day $n$ enter $P_{n+1}, \dots, P_{n+L}$. The pairwise likelihood suits
+$\pi_\theta$ better because Gaussian marginals stay Gaussian; the factors $1/P_n$ break that for
 $q_\theta$. Possible routes:
 - **Indirect inference:** keep the pairwise estimate $\hat\beta$ as an auxiliary statistic and find
   $$\hat\theta = \arg\min_\theta \Big\| \hat\beta_{\rm data} - \frac1H \sum_{h=1}^H \hat\beta\big(X^{(h)}_\theta\big) \Big\|,$$
@@ -547,21 +753,9 @@ $q_\theta$. Possible routes:
 - **Stochastic EM:** impute $x^d$ from $q_\theta(x^d \mid x^w, Y)$. That law is not Gaussian, so it
   needs Metropolis steps inside the Gibbs sampler.
 
-**(c) An estimator consistent for (a).** This would condition each pair on all the occurrences,
-which needs $P_\theta(A(Y))$, a $D \times N$-dimensional orthant probability. No cheap route is known.
+### 8.5 Margins: guard the tail
 
----
-
-## 7. Open points
-
-1. `results/real_data_fit.jld2` is now the fit with the changes of section 3 (section 4.1). The
-   replicate of section 4.2 was drawn from the earlier fit.
-2. Choose (a), (a) with bias correction, or (b) for the latent field (section 6.5).
-3. `MAXITER_SPATIAL` is now 20, down from 50: at about 27 s per iteration, that saves about 13 min
-   per replicate, and the EM peaks by iteration 15.
-4. The EGPD tail is too heavy (sections 3.2 and 4.1).
-5. `fit_real_data.jl` runs the real-data fit when included and the truth file is missing. On a
-   cluster array, every task would then start it and write the same file. Guarding the block
-   with `abspath(PROGRAM_FILE) == @__FILE__` avoids that.
-6. The scripts need SmoothPeriodicStatsModels 4.2, for `fit_θ!(…; verbose = false)`. The range
-   M-step rewrite (section 1) waits for an SPSM release.
+The degenerate fits of section 4.3 have $\xi \to 0$ with $\sigma$ in the thousands of millimetres, in the
+driest state, where the stations have the fewest wet days. The shrinkage toward the pooled
+margins of section 3.2 (`SHRINKAGE_ξ`) or bounds on the coefficients of $\xi$ and $\sigma$ would prevent
+them. At least, flag the fits whose $\sigma$ exceeds 100 mm on some day.
