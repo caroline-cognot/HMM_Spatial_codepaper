@@ -5,6 +5,7 @@
 23precip_intensity/res_real_data/periodicEGPD_K42_Sim_ZYR.jld2
 23precip_intensity/res_real_data/periodicEGPD_K42_Sim_ZYR_v1and2.jld2
 Simulation_study_bootstrap/david_proj/results/bootstrap/*
+Simulation_study_bootstrap/david_proj/results/bootstrap_gibbs/*
 Simulation_study_bootstrap/david_proj/results/simulations.jld2
 Simulation_study_bootstrap/david_proj/results/simulations*
 Simulation_study_bootstrap/david_proj/results/margins*
