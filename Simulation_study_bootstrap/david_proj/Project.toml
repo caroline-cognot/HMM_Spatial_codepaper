@@ -18,5 +18,4 @@ Suppressor = "fd094767-a336-5f1f-9728-57cf17d0bbfb"
 TruncatedMVN = "502039d7-87d7-456d-8cc8-96307cceeee2"
 
 [sources]
-SmoothPeriodicStatsModels = {url = "https://github.com/dmetivie/SmoothPeriodicStatsModels.jl", rev = "evolution"}
 StochasticWeatherGenerators = {rev = "master", url = "https://github.com/dmetivie/StochasticWeatherGenerators.jl"}
