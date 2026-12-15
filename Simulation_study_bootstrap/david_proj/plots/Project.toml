@@ -23,9 +23,4 @@ SwarmMakie = "0b1c068e-6a84-4e66-8136-5c95cafa83ed"
 TruncatedMVN = "502039d7-87d7-456d-8cc8-96307cceeee2"
 
 [sources]
-SmoothPeriodicStatsModels = {url = "https://github.com/dmetivie/SmoothPeriodicStatsModels.jl", rev = "evolution"}
 StochasticWeatherGenerators = {rev = "master", url = "https://github.com/dmetivie/StochasticWeatherGenerators.jl"}
-
-[compat]
-PrettyTables = "3"
-SwarmMakie = "0.2"
