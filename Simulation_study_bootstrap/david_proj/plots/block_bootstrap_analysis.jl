@@ -200,6 +200,7 @@ p_margins = let
         end
         Makie.xlims!(ax, 0, 367)
         par == :p && Makie.ylims!(ax, 0, 1)
+        par == :κ && Makie.ylims!(ax, 0, 2)
     end
     for (row, s) in enumerate(STATIONS_MARGINS)
         Label(fig[row, 0], station_name[s], tellheight=false)
